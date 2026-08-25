@@ -1,0 +1,150 @@
+// Data model for the secure file storage service.
+//
+// Two rules shaped this schema:
+//   1. Nothing attacker-controlled is ever used as an identifier. Storage keys
+//      and share tokens are server-generated randomness; the original filename
+//      is display metadata and nothing else.
+//   2. Every row that can be read is reachable from a user, so authorisation
+//      can always be expressed as a WHERE clause instead of an if-statement.
+
+generator client {
+  provider        = "prisma-client-js"
+  // Required to declare the pg_trgm extension below. Without it the trigram
+  // index would have to live in a hand-written migration, which Prisma would
+  // then report as drift on every subsequent `migrate dev`.
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  // Powers the substring search on filenames. See the GIN index on File.
+  extensions = [pg_trgm]
+}
+
+model User {
+  id           String  @id @default(uuid()) @db.Uuid
+  /// Normalised to lowercase at the API boundary, so a plain unique index is
+  /// sufficient and no case-insensitive collation extension is required.
+  email        String  @unique @db.VarChar(254)
+  passwordHash String  @map("password_hash")
+  displayName  String? @map("display_name") @db.VarChar(80)
+
+  /// Per-user storage budget in bytes. Kept on the row so it can be raised for
+  /// an individual account without a schema change or a deploy.
+  quotaBytes BigInt @default(5368709120) @map("quota_bytes")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  files    File[]
+  sessions Session[]
+
+  @@map("users")
+}
+
+/// One refresh token. Tokens are rotated on every use and stored only as a
+/// SHA-256 digest, so a database leak does not hand out live sessions.
+model Session {
+  id String @id @default(uuid()) @db.Uuid
+
+  userId String @map("user_id") @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// SHA-256 of the refresh token. The token itself is never persisted.
+  tokenHash String @unique @map("token_hash") @db.Char(64)
+
+  /// Groups every token derived from one login. Presenting an already-rotated
+  /// token means it leaked, and the whole family is revoked at once.
+  familyId String @map("family_id") @db.Uuid
+
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  userAgent String? @map("user_agent") @db.VarChar(255)
+  ipAddress String? @map("ip_address") @db.VarChar(45)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+enum FileVisibility {
+  PRIVATE
+  PUBLIC
+
+  @@map("file_visibility")
+}
+
+enum FileStatus {
+  PENDING
+  READY
+  FAILED
+
+  @@map("file_status")
+}
+
+model File {
+  id String @id @default(uuid()) @db.Uuid
+
+  ownerId String @map("owner_id") @db.Uuid
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  /// Opaque object key, e.g. `users/<uuid>/<uuid>`. Contains no user input,
+  /// which removes path traversal and dangerous-extension issues at the source.
+  storageKey String @unique @map("storage_key") @db.VarChar(512)
+
+  /// What the user called the file. Shown in the UI and in download headers.
+  originalName String @map("original_name") @db.VarChar(255)
+
+  /// Content type confirmed by inspecting the stored bytes.
+  contentType String @map("content_type") @db.VarChar(128)
+
+  /// Content type the client claimed when requesting the upload ticket. Kept
+  /// for auditing: a mismatch with `contentType` is a signal worth having.
+  declaredContentType String @map("declared_content_type") @db.VarChar(128)
+
+  /// Byte size reported by object storage, not by the client.
+  size BigInt @default(0)
+
+  checksumSha256 String? @map("checksum_sha256") @db.Char(64)
+
+  visibility FileVisibility @default(PRIVATE)
+  status     FileStatus     @default(PENDING)
+
+  /// Present only while the file is PUBLIC. Nulling it revokes every link that
+  /// was ever shared, immediately.
+  shareToken String? @unique @map("share_token") @db.VarChar(64)
+
+  /// After this instant a PENDING reservation is abandoned and can be reaped.
+  uploadExpiresAt DateTime? @map("upload_expires_at") @db.Timestamptz(6)
+
+  /// Soft delete: the row disappears from the API at once, while the object is
+  /// removed from storage by the reaper.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  /// Set once the underlying object has actually been removed from storage.
+  purgedAt  DateTime? @map("purged_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // One composite index per sort option the dashboard offers. Each is ordered
+  // `(owner, sortColumn)` so the keyset predicate and the ORDER BY are served by
+  // the same index, and the query never sorts a result set in memory.
+  @@index([ownerId, createdAt(sort: Desc)])
+  @@index([ownerId, size])
+  @@index([ownerId, originalName])
+
+  // Filename search is `ILIKE '%term%'`, which no B-tree can serve: a leading
+  // wildcard defeats prefix matching. A trigram GIN index makes it an index scan
+  // instead of a sequential scan over every file the user owns.
+  @@index([originalName(ops: raw("gin_trgm_ops"))], type: Gin)
+
+  // Drive the maintenance worker's two sweeps.
+  @@index([status, uploadExpiresAt])
+  @@index([deletedAt, purgedAt])
+  @@map("files")
+}
