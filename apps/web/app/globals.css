@@ -1,0 +1,169 @@
+@import 'tailwindcss';
+
+/*
+  Design tokens.
+
+  The product's whole subject is custody: what a client claimed about a file
+  versus what the server measured. Two rules carry that idea through the
+  interface, and everything else stays quiet so they can.
+
+  1. Typography encodes provenance. Anything a person wrote — a filename, a
+     display name — is set in the sans face. Anything the server measured — a
+     size, a content type, a checksum, a share token, a timestamp — is set in
+     mono. The split is legible before a single label is read.
+
+  2. Colour encodes disclosure. Petrol is the resting, private, system state and
+     carries every primary action. Amber appears only where a file is exposed to
+     people outside the account. Wax appears only where something is destroyed.
+     A screen with no amber on it is a screen with nothing shared.
+*/
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+
+  --color-petrol: var(--petrol);
+  --color-petrol-ink: var(--petrol-ink);
+  --color-petrol-soft: var(--petrol-soft);
+
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
+
+  --color-wax: var(--wax);
+  --color-wax-soft: var(--wax-soft);
+
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, 'SF Mono', monospace;
+
+  --radius-control: 6px;
+  --radius-panel: 10px;
+}
+
+:root {
+  color-scheme: light;
+
+  --paper: #f1f3f7;
+  --surface: #ffffff;
+  --sunken: #e8ecf2;
+  --line: #dbe0e9;
+  --line-strong: #bfc7d4;
+
+  --ink: #10131a;
+  --muted: #576070;
+  --faint: #838c9a;
+
+  --petrol: #0f5f63;
+  --petrol-ink: #ffffff;
+  --petrol-soft: #e0efef;
+
+  --amber: #9a5400;
+  --amber-soft: #fbeeda;
+
+  --wax: #93322a;
+  --wax-soft: #fae8e5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --paper: #0c0f14;
+    --surface: #14181f;
+    --sunken: #0f131a;
+    --line: #232a34;
+    --line-strong: #38414f;
+
+    --ink: #e7ecf3;
+    --muted: #98a2b1;
+    --faint: #6d7684;
+
+    --petrol: #3fb1b0;
+    --petrol-ink: #06201f;
+    --petrol-soft: #10302f;
+
+    --amber: #d99333;
+    --amber-soft: #30230e;
+
+    --wax: #e0736a;
+    --wax-soft: #331715;
+  }
+}
+
+* {
+  border-color: var(--line);
+}
+
+body {
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Every value the server measured, wherever it appears. */
+.measured {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* Section and column headings: small, wide, quiet. */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+:focus-visible {
+  outline: 2px solid var(--petrol);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/*
+  The upload row fills with a petrol tint as bytes transfer, so progress is a
+  property of the record itself rather than a separate widget floating beside it.
+*/
+.transfer-tint {
+  background-image: linear-gradient(
+    to right,
+    var(--petrol-soft) 0%,
+    var(--petrol-soft) var(--transfer-progress, 0%),
+    transparent var(--transfer-progress, 0%)
+  );
+  transition: background-image 200ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes record-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.record-in {
+  animation: record-in 220ms ease-out both;
+}
