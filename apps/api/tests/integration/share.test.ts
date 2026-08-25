@@ -1,0 +1,218 @@
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { client, closeDatabase, resetDatabase } from '../helpers/harness.js';
+import { registerUser, uploadFile, type TestUser } from '../helpers/fixtures.js';
+import type { FileResource } from '@sfs/contracts';
+
+let owner: TestUser;
+
+beforeEach(async () => {
+  await resetDatabase();
+  owner = await registerUser(client(), { displayName: 'Rudy' });
+});
+
+afterAll(closeDatabase);
+
+async function publish(file: FileResource): Promise<FileResource> {
+  const response = await owner.agent
+    .patch(`/api/v1/files/${file.id}`)
+    .set(owner.auth)
+    .send({ visibility: 'PUBLIC' })
+    .expect(200);
+  return response.body as FileResource;
+}
+
+describe('publishing a file', () => {
+  it('issues a share link', async () => {
+    const published = await publish(await uploadFile(owner));
+
+    expect(published.visibility).toBe('PUBLIC');
+    expect(published.share).not.toBeNull();
+    expect(published.share!.url).toBe(`http://localhost:3000/s/${published.share!.token}`);
+  });
+
+  it('uses a high-entropy token rather than a guessable identifier', async () => {
+    const published = await publish(await uploadFile(owner));
+
+    // 256 bits, base64url. A sequential id here would make every public file on
+    // the service enumerable.
+    expect(published.share!.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(published.share!.token).not.toContain(published.id);
+  });
+
+  it('gives different files different tokens', async () => {
+    const first = await publish(await uploadFile(owner, { filename: 'one.png' }));
+    const second = await publish(await uploadFile(owner, { filename: 'two.png' }));
+
+    expect(first.share!.token).not.toBe(second.share!.token);
+  });
+
+  it('keeps the same token when a public file is updated for other reasons', async () => {
+    const published = await publish(await uploadFile(owner));
+
+    const renamed = await owner.agent
+      .patch(`/api/v1/files/${published.id}`)
+      .set(owner.auth)
+      .send({ filename: 'renamed.png' })
+      .expect(200);
+
+    // A rename must not silently break links the owner already sent to people.
+    expect(renamed.body.share.token).toBe(published.share!.token);
+  });
+});
+
+describe('anonymous access to a shared file', () => {
+  it('serves metadata without any authentication', async () => {
+    const published = await publish(await uploadFile(owner, { filename: 'holiday.png' }));
+
+    const response = await client().get(`/api/v1/share/${published.share!.token}`).expect(200);
+
+    expect(response.body.filename).toBe('holiday.png');
+    expect(response.body.ownerDisplayName).toBe('Rudy');
+  });
+
+  it('discloses nothing about the owner or the file beyond what is needed', async () => {
+    const published = await publish(await uploadFile(owner));
+    const response = await client().get(`/api/v1/share/${published.share!.token}`).expect(200);
+
+    expect(Object.keys(response.body).sort()).toEqual([
+      'contentType',
+      'createdAt',
+      'filename',
+      'ownerDisplayName',
+      'size',
+    ]);
+    const body = JSON.stringify(response.body);
+    expect(body).not.toContain(owner.email);
+    expect(body).not.toContain(owner.userId);
+    expect(body).not.toContain(published.id);
+  });
+
+  it('redirects a download to an attachment URL', async () => {
+    const published = await publish(await uploadFile(owner));
+
+    const response = await client()
+      .get(`/api/v1/share/${published.share!.token}/download`)
+      .expect(302);
+
+    expect(response.headers['location']).toContain('attachment');
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('asks search engines not to index shared files', async () => {
+    const published = await publish(await uploadFile(owner));
+    const response = await client().get(`/api/v1/share/${published.share!.token}`).expect(200);
+
+    // Share links get pasted into chat apps and crawled from there.
+    expect(response.headers['x-robots-tag']).toBe('noindex, nofollow');
+  });
+});
+
+describe('revoking a share link', () => {
+  it('kills the link when the file is made private again', async () => {
+    const published = await publish(await uploadFile(owner));
+    const token = published.share!.token;
+
+    await client().get(`/api/v1/share/${token}`).expect(200);
+
+    const madePrivate = await owner.agent
+      .patch(`/api/v1/files/${published.id}`)
+      .set(owner.auth)
+      .send({ visibility: 'PRIVATE' })
+      .expect(200);
+
+    expect(madePrivate.body.share).toBeNull();
+    await client().get(`/api/v1/share/${token}`).expect(404);
+    await client().get(`/api/v1/share/${token}/download`).expect(404);
+  });
+
+  it('does not resurrect an old link when the file is published again', async () => {
+    const published = await publish(await uploadFile(owner));
+    const original = published.share!.token;
+
+    await owner.agent
+      .patch(`/api/v1/files/${published.id}`)
+      .set(owner.auth)
+      .send({ visibility: 'PRIVATE' })
+      .expect(200);
+
+    const republished = await publish(published);
+
+    // The token is destroyed on going private, so republishing mints a new one.
+    // Anyone holding the old link stays locked out.
+    expect(republished.share!.token).not.toBe(original);
+    await client().get(`/api/v1/share/${original}`).expect(404);
+    await client().get(`/api/v1/share/${republished.share!.token}`).expect(200);
+  });
+
+  it('rotates the token on request while the file stays public', async () => {
+    const published = await publish(await uploadFile(owner));
+    const original = published.share!.token;
+
+    const rotated = await owner.agent
+      .patch(`/api/v1/files/${published.id}`)
+      .set(owner.auth)
+      .send({ rotateShareToken: true })
+      .expect(200);
+
+    expect(rotated.body.share.token).not.toBe(original);
+    await client().get(`/api/v1/share/${original}`).expect(404);
+    await client().get(`/api/v1/share/${rotated.body.share.token}`).expect(200);
+  });
+
+  it('kills the link when the file is deleted', async () => {
+    const published = await publish(await uploadFile(owner));
+    const token = published.share!.token;
+
+    await owner.agent.delete(`/api/v1/files/${published.id}`).set(owner.auth).expect(204);
+    await client().get(`/api/v1/share/${token}`).expect(404);
+  });
+});
+
+describe('share tokens that do not resolve', () => {
+  it('answers 404 for a well-formed token that was never issued', async () => {
+    await client()
+      .get(`/api/v1/share/${'a'.repeat(43)}`)
+      .expect(404);
+  });
+
+  it('rejects a malformed token as a validation error', async () => {
+    const response = await client().get('/api/v1/share/too-short').expect(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('gives the same answer for a private file and a token that never existed', async () => {
+    // Anything more specific would let someone confirm that a link used to work,
+    // and infer when its owner retracted it.
+    const published = await publish(await uploadFile(owner));
+    const token = published.share!.token;
+    await owner.agent
+      .patch(`/api/v1/files/${published.id}`)
+      .set(owner.auth)
+      .send({ visibility: 'PRIVATE' })
+      .expect(200);
+
+    const revoked = await client().get(`/api/v1/share/${token}`).expect(404);
+    const neverExisted = await client()
+      .get(`/api/v1/share/${'b'.repeat(43)}`)
+      .expect(404);
+
+    expect(revoked.body.error.code).toBe(neverExisted.body.error.code);
+    expect(revoked.body.error.message).toBe(neverExisted.body.error.message);
+  });
+
+  it('does not expose an in-flight upload through a share link', async () => {
+    // A file only becomes shareable once its contents have been inspected.
+    const ticket = await owner.agent
+      .post('/api/v1/files/uploads')
+      .set(owner.auth)
+      .send({
+        filename: 'pending.png',
+        contentType: 'image/png',
+        size: 100,
+        visibility: 'PUBLIC',
+      })
+      .expect(201);
+
+    expect(ticket.body.file.share).toBeNull();
+  });
+});
