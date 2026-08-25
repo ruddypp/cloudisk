@@ -159,6 +159,13 @@ export interface DownloadUrlResponse {
   expiresAt: string;
 }
 
+/** A short-lived URL for an <img> tag. Only ever issued for raster images. */
+export interface PreviewUrlResponse {
+  url: string;
+  contentType: string;
+  expiresAt: string;
+}
+
 export interface CreateUploadResponse {
   file: FileResource;
   upload: UploadTicket;

@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
-import { ERROR_CODES, type PublicFileResource } from '@sfs/contracts';
+import { ERROR_CODES, isPreviewableMimeType, type PublicFileResource } from '@sfs/contracts';
 import { env } from '../../config/env.js';
 import { NotFoundError } from '../../lib/errors.js';
 import { getStorage } from '../../lib/storage/index.js';
@@ -37,6 +37,29 @@ export class ShareService {
       downloadFilename: file.originalName,
     });
     return { url, filename: file.originalName };
+  }
+
+  /**
+   * Preview for a shared file.
+   *
+   * Same raster-only restriction as the owner's route. A share page shows what
+   * the recipient is about to download, and for an image that is the image
+   * itself rather than a generic glyph.
+   */
+  async createPreviewUrl(token: string): Promise<{ url: string; contentType: string }> {
+    const file = await this.requireSharedFile(token);
+
+    if (!isPreviewableMimeType(file.contentType)) {
+      throw new NotFoundError(ERROR_CODES.NOT_FOUND, 'This file has no preview');
+    }
+
+    const url = await this.storage.createPreviewUrl({
+      key: file.storageKey,
+      expiresInSeconds: env.DOWNLOAD_URL_TTL_SECONDS,
+      contentType: file.contentType,
+    });
+
+    return { url, contentType: file.contentType };
   }
 
   /**

@@ -19,6 +19,14 @@ export class ShareController {
     res.status(200).json(file);
   };
 
+  preview = async (req: Request, res: Response): Promise<void> => {
+    const { token } = params(req, shareTokenParamsSchema);
+    const { url } = await this.service.createPreviewUrl(token);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.redirect(302, url);
+  };
+
   download = async (req: Request, res: Response): Promise<void> => {
     const { token } = params(req, shareTokenParamsSchema);
     const { url } = await this.service.createDownloadUrl(token);

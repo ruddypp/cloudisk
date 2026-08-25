@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import {
   ERROR_CODES,
+  isPreviewableMimeType,
   type CompleteUploadRequest,
   type CreateUploadRequest,
   type CreateUploadResponse,
@@ -280,6 +281,43 @@ export class FilesService {
     return {
       url,
       filename: file.originalName,
+      expiresAt: new Date(Date.now() + env.DOWNLOAD_URL_TTL_SECONDS * 1000).toISOString(),
+    };
+  }
+
+  /**
+   * A URL that renders this file in an <img> tag.
+   *
+   * Refuses anything that is not a raster image. The check is on the content
+   * type the server established by reading the bytes, not on the one the client
+   * declared, so a file cannot talk its way into being served inline.
+   */
+  async createPreviewUrl(
+    ownerId: string,
+    fileId: string,
+  ): Promise<{ url: string; contentType: string; expiresAt: string }> {
+    const file = await this.requireOwnedFile(ownerId, fileId);
+
+    if (file.status !== 'READY') {
+      throw new BadRequestError(ERROR_CODES.UPLOAD_INCOMPLETE, 'This file is not available yet');
+    }
+
+    if (!isPreviewableMimeType(file.contentType)) {
+      throw new UnsupportedMediaTypeError(
+        ERROR_CODES.UNSUPPORTED_MEDIA_TYPE,
+        'This file type cannot be previewed',
+      );
+    }
+
+    const url = await this.storage.createPreviewUrl({
+      key: file.storageKey,
+      expiresInSeconds: env.DOWNLOAD_URL_TTL_SECONDS,
+      contentType: file.contentType,
+    });
+
+    return {
+      url,
+      contentType: file.contentType,
       expiresAt: new Date(Date.now() + env.DOWNLOAD_URL_TTL_SECONDS * 1000).toISOString(),
     };
   }

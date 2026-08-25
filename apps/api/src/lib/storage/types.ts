@@ -38,6 +38,13 @@ export interface CreateDownloadUrlInput {
   downloadFilename: string;
 }
 
+export interface CreatePreviewUrlInput {
+  key: string;
+  expiresInSeconds: number;
+  /** Verified content type. Sent back verbatim so the browser decodes it correctly. */
+  contentType: string;
+}
+
 export interface StorageProvider {
   /** Presigned, size-capped ticket for a direct browser-to-storage upload. */
   createUploadTicket(input: CreateUploadTicketInput): Promise<UploadTicket>;
@@ -50,6 +57,15 @@ export interface StorageProvider {
 
   /** Short-lived URL that serves the object as an attachment. */
   createDownloadUrl(input: CreateDownloadUrlInput): Promise<string>;
+
+  /**
+   * Short-lived URL that serves the object inline, for an <img> tag.
+   *
+   * Separate from `createDownloadUrl` rather than a flag on it, so that the
+   * attachment guarantee is the default everywhere and inline rendering has to
+   * be asked for explicitly, at a call site that can be audited.
+   */
+  createPreviewUrl(input: CreatePreviewUrlInput): Promise<string>;
 
   deleteObject(key: string): Promise<void>;
 

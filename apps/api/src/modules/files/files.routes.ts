@@ -38,6 +38,11 @@ export function createFilesRouter(): Router {
   router.get('/:fileId', validate({ params: fileIdParamsSchema }), controller.get);
   router.get('/:fileId/download', validate({ params: fileIdParamsSchema }), controller.download);
   router.get(
+    '/:fileId/preview-url',
+    validate({ params: fileIdParamsSchema }),
+    controller.previewUrl,
+  );
+  router.get(
     '/:fileId/download-url',
     validate({ params: fileIdParamsSchema }),
     controller.downloadUrl,

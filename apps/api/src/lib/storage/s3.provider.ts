@@ -13,6 +13,7 @@ import { StorageUnavailableError } from '../errors.js';
 import { buildAttachmentDisposition } from './content-disposition.js';
 import type {
   CreateDownloadUrlInput,
+  CreatePreviewUrlInput,
   CreateUploadTicketInput,
   StorageProvider,
   StoredObject,
@@ -155,6 +156,35 @@ export class S3StorageProvider implements StorageProvider {
       );
     } catch (cause) {
       throw new StorageUnavailableError('Could not create a download URL', cause);
+    }
+  }
+
+  /**
+   * Inline delivery, for previews only.
+   *
+   * The content type is the one the server established by reading the file's
+   * bytes, never the one a client claimed. The service layer additionally
+   * restricts this to raster formats, so what a browser receives here is
+   * something it can only decode into pixels.
+   */
+  async createPreviewUrl(input: CreatePreviewUrlInput): Promise<string> {
+    try {
+      return await getSignedUrl(
+        this.signingClient,
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: input.key,
+          ResponseContentType: input.contentType,
+          ResponseContentDisposition: 'inline',
+          // Previews are fetched repeatedly as a grid scrolls. The URL itself
+          // expires in a minute, so a private cache for that window costs
+          // nothing and saves a round trip per thumbnail.
+          ResponseCacheControl: 'private, max-age=60',
+        }),
+        { expiresIn: input.expiresInSeconds },
+      );
+    } catch (cause) {
+      throw new StorageUnavailableError('Could not create a preview URL', cause);
     }
   }
 

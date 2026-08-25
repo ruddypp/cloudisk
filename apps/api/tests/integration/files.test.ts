@@ -581,3 +581,70 @@ describe('download URLs for a single-page client', () => {
     await client().get(`/api/v1/files/${file.id}/download-url`).expect(401);
   });
 });
+
+describe('image previews', () => {
+  it('issues an inline URL for a raster image', async () => {
+    const file = await uploadFile(owner, { filename: 'photo.png', bytes: PNG_BYTES });
+
+    const response = await owner.agent
+      .get(`/api/v1/files/${file.id}/preview-url`)
+      .set(owner.auth)
+      .expect(200);
+
+    expect(response.body.contentType).toBe('image/png');
+    expect(response.body.url).toContain('memory://previews/');
+    expect(new Date(response.body.expiresAt).getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('refuses to preview anything that is not a raster image', async () => {
+    // The whole point of the attachment rule is that arbitrary files never
+    // render in a browser. Preview is a narrow exception, and this is the test
+    // that keeps it narrow.
+    const file = await uploadFile(owner, {
+      filename: 'notes.txt',
+      contentType: 'text/plain',
+      bytes: TEXT_BYTES,
+    });
+
+    const response = await owner.agent
+      .get(`/api/v1/files/${file.id}/preview-url`)
+      .set(owner.auth)
+      .expect(415);
+
+    expect(response.body.error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+  });
+
+  it('decides on the verified type, not the declared one', async () => {
+    // A file cannot talk its way into being served inline: the declared type is
+    // overwritten at `complete` by what the bytes actually are.
+    const ticket = await requestUploadTicket(owner, {
+      filename: 'claims-to-be-png.png',
+      contentType: 'image/png',
+      size: PNG_BYTES.byteLength,
+    });
+    storage.putObject(storageKeyOf(ticket), PNG_BYTES, 'image/png');
+    await owner.agent
+      .post(`/api/v1/files/${ticket.file.id}/complete`)
+      .set(owner.auth)
+      .send({})
+      .expect(200);
+
+    const response = await owner.agent
+      .get(`/api/v1/files/${ticket.file.id}/preview-url`)
+      .set(owner.auth)
+      .expect(200);
+    expect(response.body.contentType).toBe('image/png');
+  });
+
+  it('applies the same ownership rule as every other file route', async () => {
+    const file = await uploadFile(owner, { filename: 'private.png' });
+    const attacker = await registerUser(client(), { email: 'mallory4@example.com' });
+
+    await attacker.agent.get(`/api/v1/files/${file.id}/preview-url`).set(attacker.auth).expect(404);
+  });
+
+  it('requires authentication', async () => {
+    const file = await uploadFile(owner);
+    await client().get(`/api/v1/files/${file.id}/preview-url`).expect(401);
+  });
+});

@@ -19,6 +19,9 @@ export function createShareRouter(): Router {
   router.use(publicShareRateLimit);
 
   router.get('/:token', validate({ params: shareTokenParamsSchema }), controller.getSharedFile);
+  // A redirect rather than JSON: this one is consumed directly by an <img src>
+  // on a server-rendered page, where no script runs to unwrap a body.
+  router.get('/:token/preview', validate({ params: shareTokenParamsSchema }), controller.preview);
   router.get('/:token/download', validate({ params: shareTokenParamsSchema }), controller.download);
 
   return router;

@@ -1,6 +1,7 @@
 import { buildAttachmentDisposition } from './content-disposition.js';
 import type {
   CreateDownloadUrlInput,
+  CreatePreviewUrlInput,
   CreateUploadTicketInput,
   StorageProvider,
   StoredObject,
@@ -95,6 +96,12 @@ export class InMemoryStorageProvider implements StorageProvider {
     const disposition = encodeURIComponent(buildAttachmentDisposition(input.downloadFilename));
     return Promise.resolve(
       `memory://downloads/${encodeURIComponent(input.key)}?disposition=${disposition}&expires=${input.expiresInSeconds}`,
+    );
+  }
+
+  createPreviewUrl(input: CreatePreviewUrlInput): Promise<string> {
+    return Promise.resolve(
+      `memory://previews/${encodeURIComponent(input.key)}?type=${encodeURIComponent(input.contentType)}&expires=${input.expiresInSeconds}`,
     );
   }
 

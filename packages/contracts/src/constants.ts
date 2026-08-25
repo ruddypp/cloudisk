@@ -83,6 +83,36 @@ export const ALLOWED_MIME_TYPES = [
 
 export type AllowedMimeType = (typeof ALLOWED_MIME_TYPES)[number];
 
+/**
+ * Types that may be served inline, for thumbnails and previews.
+ *
+ * Everything else is downloaded as an attachment, which is what keeps an
+ * uploaded file from executing in the storage origin. This list is therefore
+ * an exception to that rule and is kept as narrow as it can be:
+ *
+ *   - Raster formats only. A browser decoding these produces pixels; there is
+ *     no scripting context in any of them.
+ *   - SVG is deliberately absent. It is XML that can carry <script>, so it is
+ *     the one image format that is an XSS vector — it is refused at upload and
+ *     would never be previewable anyway.
+ *   - Previews are rendered through <img>, which never executes a response
+ *     regardless of what the bytes turn out to be.
+ */
+export const PREVIEWABLE_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/bmp',
+] as const;
+
+export type PreviewableMimeType = (typeof PREVIEWABLE_MIME_TYPES)[number];
+
+export function isPreviewableMimeType(value: string): value is PreviewableMimeType {
+  return (PREVIEWABLE_MIME_TYPES as readonly string[]).includes(value);
+}
+
 export function isAllowedMimeType(value: string): value is AllowedMimeType {
   return (ALLOWED_MIME_TYPES as readonly string[]).includes(value);
 }

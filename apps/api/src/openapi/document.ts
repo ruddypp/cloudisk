@@ -93,6 +93,12 @@ const shareTokenParameter = {
   schema: { type: 'string', minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]+$' },
 };
 
+const previewUrlSchema = z.object({
+  url: z.string().url().describe('Presigned, expiring, served inline. Intended for an <img> tag.'),
+  contentType: z.string().describe('The type established by inspecting the bytes.'),
+  expiresAt: z.string().datetime(),
+});
+
 const downloadUrlSchema = z.object({
   url: z.string().url().describe('Presigned, expiring, and forced to download as an attachment.'),
   filename: z.string(),
@@ -321,6 +327,23 @@ export function buildOpenApiDocument(): Record<string, unknown> {
       },
     },
 
+    '/api/v1/files/{fileId}/preview-url': {
+      get: {
+        tags: ['Files'],
+        summary: 'Get a URL that renders this file as an image',
+        description:
+          'Raster images only — jpeg, png, gif, webp, avif, bmp. Everything else answers 415. This is the single exception to the rule that stored files are served only as attachments, and it is narrow on purpose: the decision is made on the content type the server established by reading the bytes, SVG is excluded because it can carry script, and the URL is meant for an <img> tag, which decodes to pixels and never executes a response.',
+        parameters: [fileIdParameter],
+        responses: {
+          '200': jsonResponse(ref('PreviewUrl', previewUrlSchema), 'A short-lived preview URL.'),
+          '404': errorResponse('No such file for this user.'),
+          '415': errorResponse('This file type cannot be previewed.'),
+          ...AUTH_REQUIRED,
+          ...COMMON_ERRORS,
+        },
+      },
+    },
+
     '/api/v1/share/{token}': {
       get: {
         tags: ['Sharing'],
@@ -331,6 +354,25 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         responses: {
           '200': jsonResponse(ref('PublicFile', publicFileSchema), 'Public file metadata.'),
           '404': errorResponse('Unknown, revoked, or no longer public.'),
+          ...COMMON_ERRORS,
+        },
+      },
+    },
+
+    '/api/v1/share/{token}/preview': {
+      get: {
+        tags: ['Sharing'],
+        summary: 'Render a shared image',
+        description:
+          'Redirects to a short-lived inline URL. A redirect rather than JSON because it is consumed directly by an <img src> on a server-rendered page. Raster images only; anything else is 404.',
+        security: [],
+        parameters: [shareTokenParameter],
+        responses: {
+          '302': {
+            description: 'Redirect to a presigned inline URL.',
+            headers: { Location: { schema: { type: 'string', format: 'uri' } } },
+          },
+          '404': errorResponse('Unknown, revoked, no longer public, or not an image.'),
           ...COMMON_ERRORS,
         },
       },

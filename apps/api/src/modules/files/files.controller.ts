@@ -77,6 +77,21 @@ export class FilesController {
   };
 
   /**
+   * A URL for an <img> tag, for raster images only.
+   *
+   * Kept separate from the download routes so that inline delivery is something
+   * a caller has to ask for by name. Anything not previewable answers 415 and
+   * the client falls back to a glyph.
+   */
+  previewUrl = async (req: Request, res: Response): Promise<void> => {
+    const user = currentUser(req);
+    const { fileId } = params(req, fileIdParamsSchema);
+    const payload = await this.service.createPreviewUrl(user.id, fileId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json(payload);
+  };
+
+  /**
    * The same signed URL, returned as JSON.
    *
    * The redirect above is right for anything that can set a header — curl, a

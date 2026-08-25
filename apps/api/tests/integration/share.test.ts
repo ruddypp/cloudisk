@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, closeDatabase, resetDatabase } from '../helpers/harness.js';
-import { registerUser, uploadFile, type TestUser } from '../helpers/fixtures.js';
+import { TEXT_BYTES, registerUser, uploadFile, type TestUser } from '../helpers/fixtures.js';
 import type { FileResource } from '@sfs/contracts';
 
 let owner: TestUser;
@@ -214,5 +214,43 @@ describe('share tokens that do not resolve', () => {
       .expect(201);
 
     expect(ticket.body.file.share).toBeNull();
+  });
+});
+
+describe('previews on a share page', () => {
+  it('redirects to an inline URL for a shared image', async () => {
+    const published = await publish(await uploadFile(owner, { filename: 'holiday.png' }));
+
+    const response = await client()
+      .get(`/api/v1/share/${published.share!.token}/preview`)
+      .expect(302);
+
+    expect(response.headers['location']).toContain('memory://previews/');
+    expect(response.headers['x-robots-tag']).toBe('noindex, nofollow');
+  });
+
+  it('has no preview for a file that is not a raster image', async () => {
+    const published = await publish(
+      await uploadFile(owner, {
+        filename: 'notes.txt',
+        contentType: 'text/plain',
+        bytes: TEXT_BYTES,
+      }),
+    );
+
+    await client().get(`/api/v1/share/${published.share!.token}/preview`).expect(404);
+  });
+
+  it('stops previewing once the link is revoked', async () => {
+    const published = await publish(await uploadFile(owner, { filename: 'holiday.png' }));
+    const token = published.share!.token;
+
+    await owner.agent
+      .patch(`/api/v1/files/${published.id}`)
+      .set(owner.auth)
+      .send({ visibility: 'PRIVATE' })
+      .expect(200);
+
+    await client().get(`/api/v1/share/${token}/preview`).expect(404);
   });
 });
