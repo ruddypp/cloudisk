@@ -43,7 +43,7 @@ Optional:
 
 ```bash
 pnpm --filter @sfs/api db:seed   # demo@example.com / demo-password-123
-pnpm test                        # 142 tests against a real Postgres
+pnpm test                        # 150 tests against a real Postgres
 pnpm build                       # production build of both apps
 ```
 
@@ -146,13 +146,34 @@ predicate lives in the SQL statement rather than in an `if` that follows a read.
 There is no point in the code where a service holds a row it was not entitled
 to read.
 
-### Downloads are always attachments
+### Downloads are always attachments — with one narrow exception
 
 The redirect target forces `Content-Disposition: attachment` and
 `Content-Type: application/octet-stream`. A stored `.html` or `.svg` would
 otherwise execute in the storage origin — the classic path from "file upload" to
-stored XSS. The cost is no in-browser preview, which is a trade this service
-makes knowingly.
+stored XSS.
+
+Image thumbnails need the opposite of that, so they get their own route rather
+than a flag on the download one. Inline delivery has to be asked for by name, at
+a call site that can be audited:
+
+|              | `…/download-url`           | `…/preview-url`                                          |
+| ------------ | -------------------------- | -------------------------------------------------------- |
+| Types        | anything stored            | **raster images only** — jpeg, png, gif, webp, avif, bmp |
+| Disposition  | `attachment`               | `inline`                                                 |
+| Content type | `application/octet-stream` | the verified image type                                  |
+| Consumed by  | a navigation               | an `<img>` tag                                           |
+| Lifetime     | 60 s                       | 60 s                                                     |
+
+Three things keep the exception narrow. The decision is made on the content type
+the **server established by reading the bytes**, never on what the client
+declared — so a file cannot talk its way into being served inline. **SVG is
+excluded**: it is XML that can carry `<script>`, and it is the one image format
+that is an XSS vector. And a preview is rendered through `<img>`, which decodes
+to pixels and never executes a response whatever the bytes turn out to be.
+
+Everything else — documents, archives, video, text — still downloads and never
+renders.
 
 There are two download routes for one file, because there are genuinely two
 kinds of client:
@@ -326,7 +347,7 @@ cookie, and the example JWT secret.
 ## Tests
 
 ```bash
-pnpm test              # 142 tests
+pnpm test              # 150 tests
 pnpm --filter @sfs/api test:coverage
 ```
 
@@ -347,6 +368,9 @@ What the tests are actually for:
   against real S3.
 - **Pagination is walked to exhaustion** under a non-default sort, because that
   is where a keyset wired up for `createdAt` only goes wrong.
+- **The preview exception is held narrow by tests**, not by a comment: a text
+  file must answer 415, a shared non-image must answer 404, and a revoked link
+  must stop previewing.
 
 One implementation bug was found this way and fixed: the maintenance worker used
 to mark a file purged even when deleting its object had failed, which would have
