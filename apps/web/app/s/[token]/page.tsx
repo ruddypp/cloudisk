@@ -1,29 +1,31 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { shareTokenSchema, type PublicFileResource } from '@sfs/contracts';
+import { isPreviewableMimeType, shareTokenSchema, type PublicFileResource } from '@sfs/contracts';
 import { API_BASE_URL, serverApiBaseUrl } from '@/lib/config';
 import { formatBytes, formatContentType, formatDate } from '@/lib/format';
+import { DownloadIcon, fileGlyphFor } from '@/components/icons';
+import { Wordmark } from '@/components/wordmark';
 
 /**
  * What a recipient of a share link sees.
  *
- * Rendered on the server so the file's name and size are in the HTML itself —
- * this page is often opened by someone who has never used the product, on a
- * phone, from a chat app, and it should not depend on a JavaScript bundle
- * loading before it says anything.
+ * Rendered on the server, so the file's name, size and picture are in the HTML
+ * itself. This page is usually opened by someone who has never used the
+ * product, on a phone, from a chat app — it should not wait on a JavaScript
+ * bundle before it says anything.
  *
- * It is also the only page in the app reachable without an account, so it shows
- * the minimum that makes the download make sense: what the file is called, how
- * big it is, and who shared it. No file id, no email, no account.
+ * It shows the minimum that makes the download make sense: what the file is
+ * called, how big it is, what it looks like, and who sent it. No file id, no
+ * email, no account.
  */
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Shared file',
-  // A share link is a credential. It must not end up in a search index, and the
-  // filename must not leak through a link preview.
+  // A share link is a credential. It must not be indexed, and the filename must
+  // not leak through a link preview.
   robots: { index: false, follow: false },
 };
 
@@ -40,76 +42,91 @@ async function fetchSharedFile(token: string): Promise<PublicFileResource | null
 export default async function SharePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
 
-  // A malformed token is not worth a round trip, and the same 404 is the right
-  // answer for it as for one that simply does not resolve.
+  // A malformed token is not worth a round trip, and 404 is the right answer
+  // for it just as it is for one that does not resolve.
   if (!shareTokenSchema.safeParse(token).success) notFound();
 
   const file = await fetchSharedFile(token);
   if (!file) notFound();
 
+  const Glyph = fileGlyphFor(file.contentType);
+  const hasPreview = isPreviewableMimeType(file.contentType);
+
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="border-b border-line px-4 py-4 sm:px-6">
-        <Link href="/" className="inline-flex items-center gap-2.5">
-          <span aria-hidden="true" className="size-2.5 rounded-full bg-petrol" />
-          <span className="text-[15px] font-semibold tracking-tight text-ink">Vault</span>
+      <header className="px-4 py-5 sm:px-6">
+        <Link href="/" className="inline-block">
+          <Wordmark />
         </Link>
       </header>
 
-      <main className="flex flex-1 items-center justify-center px-4 py-12 sm:px-6">
-        <article className="w-full max-w-lg rounded-panel border border-line bg-surface p-6 sm:p-8">
-          <p className="eyebrow text-amber">Shared file</p>
-
-          <h1 className="mt-3 text-xl font-semibold tracking-tight break-words text-ink sm:text-2xl">
-            {file.filename}
-          </h1>
-
-          {file.ownerDisplayName ? (
-            <p className="mt-1.5 text-sm text-muted">Shared by {file.ownerDisplayName}</p>
-          ) : null}
-
-          <dl className="mt-7 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-6 sm:grid-cols-3">
-            <div>
-              <dt className="eyebrow">Size</dt>
-              <dd className="measured mt-1 text-sm text-ink">{formatBytes(file.size)}</dd>
-            </div>
-            <div>
-              <dt className="eyebrow">Type</dt>
-              <dd className="measured mt-1 text-sm text-ink">
-                {formatContentType(file.contentType)}
-              </dd>
-            </div>
-            <div>
-              <dt className="eyebrow">Uploaded</dt>
-              <dd className="measured mt-1 text-sm text-ink">{formatDate(file.createdAt)}</dd>
-            </div>
-          </dl>
-
-          {/*
-            A plain anchor. The API answers with a redirect to a short-lived
-            storage URL, and the browser handles the transfer itself — so a
-            500 MB download does not depend on this page staying open, and no
-            JavaScript has to run for the link to work at all.
-          */}
-          <a
-            href={`${API_BASE_URL}/api/v1/share/${token}/download`}
-            className="mt-8 inline-flex h-10 w-full items-center justify-center rounded-control bg-petrol px-4 text-sm font-medium text-petrol-ink transition-opacity hover:opacity-90 sm:w-auto"
+      <main className="flex flex-1 items-center justify-center px-4 pb-12 sm:px-6">
+        <article className="w-full max-w-md overflow-hidden rounded-panel border border-line bg-surface">
+          <div
+            className={`flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-line ${
+              hasPreview ? 'bg-sunken' : 'bg-surface'
+            }`}
           >
-            Download file
-          </a>
+            {hasPreview ? (
+              /*
+                A plain <img> pointed at the API, which redirects to a
+                short-lived storage URL. No script has to run for the picture to
+                appear, and an <img> only ever decodes to pixels — which is what
+                makes serving this one inline safe when every other file on the
+                service is download-only.
+              */
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`${API_BASE_URL}/api/v1/share/${token}/preview`}
+                alt={file.filename}
+                className="size-full object-contain"
+              />
+            ) : (
+              <Glyph className="size-14 text-faint" />
+            )}
+          </div>
 
-          <p className="mt-4 text-[13px] text-faint">
-            This link works until the person who shared it turns it off.
-          </p>
+          <div className="p-5 sm:p-6">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-honey-strong">
+              Shared with you
+            </p>
+
+            <h1 className="mt-2 break-words text-xl font-bold tracking-tight text-ink">
+              {file.filename}
+            </h1>
+
+            <p className="mt-1.5 text-[13px] text-muted">
+              {formatContentType(file.contentType)} · {formatBytes(file.size)} ·{' '}
+              {formatDate(file.createdAt)}
+              {file.ownerDisplayName ? ` · from ${file.ownerDisplayName}` : ''}
+            </p>
+
+            {/*
+              A plain anchor. The API answers with a redirect to a short-lived
+              storage URL and the browser handles the transfer itself, so a
+              500 MB download does not depend on this page staying open.
+            */}
+            <a
+              href={`${API_BASE_URL}/api/v1/share/${token}/download`}
+              className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-control bg-honey px-5 text-sm font-semibold text-honey-ink transition-[filter] hover:brightness-[0.96]"
+            >
+              <DownloadIcon className="size-4" />
+              Download
+            </a>
+
+            <p className="mt-3 text-[12px] text-faint">
+              This link works until the person who shared it turns it off.
+            </p>
+          </div>
         </article>
       </main>
 
       <footer className="border-t border-line px-4 py-5 text-center sm:px-6">
         <p className="text-[13px] text-muted">
-          Want your own private storage?{' '}
+          Want somewhere private to keep your own files?{' '}
           <Link
             href="/register"
-            className="font-medium text-petrol underline-offset-4 hover:underline"
+            className="font-semibold text-ink underline decoration-honey decoration-2 underline-offset-4"
           >
             Create an account
           </Link>

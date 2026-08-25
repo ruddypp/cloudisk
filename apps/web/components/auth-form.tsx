@@ -7,6 +7,7 @@ import { loginRequestSchema, registerRequestSchema, PASSWORD_MIN_LENGTH } from '
 import { ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 import { Button, ErrorNote, Field } from '@/components/ui/primitives';
+import { Wordmark } from '@/components/wordmark';
 
 /**
  * The sign-in and sign-up form.
@@ -20,8 +21,8 @@ type Mode = 'signin' | 'signup';
 
 const COPY = {
   signin: {
-    heading: 'Sign in',
-    lede: 'Your files are waiting.',
+    heading: 'Welcome back',
+    lede: 'Sign in to get to your files.',
     submit: 'Sign in',
     switchPrompt: 'No account yet?',
     switchAction: 'Create one',
@@ -29,7 +30,7 @@ const COPY = {
   },
   signup: {
     heading: 'Create an account',
-    lede: 'Private by default. You decide what gets shared.',
+    lede: 'Every file starts private. You decide what gets shared.',
     submit: 'Create account',
     switchPrompt: 'Already have an account?',
     switchAction: 'Sign in',
@@ -104,9 +105,11 @@ export function AuthForm({ mode }: { mode: Mode }) {
   }
 
   return (
-    <div className="w-full max-w-sm">
+    <div className="w-full">
       <header className="mb-8">
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">{copy.heading}</h1>
+        <Wordmark className="mb-7" />
+
+        <h1 className="text-[26px] font-bold tracking-tight text-ink">{copy.heading}</h1>
         <p className="mt-1.5 text-sm text-muted">{copy.lede}</p>
       </header>
 
@@ -152,11 +155,11 @@ export function AuthForm({ mode }: { mode: Mode }) {
         </Button>
       </form>
 
-      <p className="mt-6 text-[13px] text-muted">
+      <p className="mt-7 text-[13px] text-muted">
         {copy.switchPrompt}{' '}
         <Link
           href={copy.switchHref}
-          className="font-medium text-petrol underline-offset-4 hover:underline"
+          className="font-semibold text-ink underline decoration-honey decoration-2 underline-offset-4"
         >
           {copy.switchAction}
         </Link>

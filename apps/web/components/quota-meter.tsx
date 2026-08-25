@@ -5,61 +5,47 @@ import { formatBytes } from '@/lib/format';
 import { cx } from '@/components/ui/primitives';
 
 /**
- * Storage used, drawn as discrete segments rather than a continuous bar.
+ * How much room is left.
  *
- * A quota is a countable thing — there is a fixed amount and you have spent
- * some of it — and segments show that directly. A smooth bar reads as progress
- * toward a goal, which is the opposite of what a limit means.
+ * One line of plain text and a thin track. It is reference information, not a
+ * headline, so it is sized and coloured to be found when looked for and ignored
+ * otherwise — until it is nearly full, which is the one moment it should speak
+ * up.
  */
-
-const SEGMENTS = 32;
-
 export function QuotaMeter({ usage }: { usage: StorageUsage | null }) {
   if (!usage) {
-    return <div className="h-16 animate-pulse rounded-control bg-sunken" aria-hidden="true" />;
+    return <div className="h-10 animate-pulse rounded-control bg-sunken" aria-hidden="true" />;
   }
 
-  const ratio = usage.quotaBytes > 0 ? usage.usedBytes / usage.quotaBytes : 0;
-  const filled = Math.min(SEGMENTS, Math.ceil(ratio * SEGMENTS));
+  const ratio = usage.quotaBytes > 0 ? Math.min(1, usage.usedBytes / usage.quotaBytes) : 0;
   const nearlyFull = ratio >= 0.9;
 
   return (
     <div>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="eyebrow">Storage</span>
-        <span className="measured text-[13px] text-muted">
-          {usage.fileCount} {usage.fileCount === 1 ? 'file' : 'files'}
-        </span>
-      </div>
-
       <div
         role="meter"
         aria-valuemin={0}
         aria-valuemax={usage.quotaBytes}
         aria-valuenow={usage.usedBytes}
         aria-valuetext={`${formatBytes(usage.usedBytes)} of ${formatBytes(usage.quotaBytes)} used`}
-        className="mt-3 flex gap-[3px]"
+        className="h-1.5 w-full overflow-hidden rounded-full bg-sunken"
       >
-        {Array.from({ length: SEGMENTS }, (_, index) => (
-          <span
-            key={index}
-            aria-hidden="true"
-            className={cx(
-              'h-6 flex-1 rounded-[2px] transition-colors',
-              index < filled ? (nearlyFull ? 'bg-amber' : 'bg-petrol') : 'bg-sunken',
-            )}
-          />
-        ))}
+        <div
+          className={cx(
+            'h-full rounded-full transition-[width] duration-300',
+            nearlyFull ? 'bg-alert' : 'bg-honey',
+          )}
+          style={{ width: `${Math.max(ratio * 100, usage.usedBytes > 0 ? 2 : 0)}%` }}
+        />
       </div>
 
-      <p className="measured mt-2.5 text-[13px] text-muted">
-        {formatBytes(usage.usedBytes)}{' '}
-        <span className="text-faint">of {formatBytes(usage.quotaBytes)}</span>
+      <p className="mt-2 text-[12px] text-muted">
+        {formatBytes(usage.usedBytes)} of {formatBytes(usage.quotaBytes)} used
       </p>
 
       {nearlyFull ? (
-        <p className="mt-2 text-[13px] text-amber">
-          Almost out of space. Delete a file to make room.
+        <p className="mt-1 text-[12px] font-medium text-alert">
+          Almost full. Delete a file to make room.
         </p>
       ) : null}
     </div>

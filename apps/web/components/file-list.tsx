@@ -1,0 +1,212 @@
+'use client';
+
+import type { FileResource, FileSortField } from '@sfs/contracts';
+import type { UploadTask } from '@/lib/upload-manager';
+import { formatBytes, formatContentType, formatDate, formatDateTime } from '@/lib/format';
+import { FileThumbnail } from '@/components/file-thumbnail';
+import { fileGlyphFor } from '@/components/icons';
+import { ShareState, cx } from '@/components/ui/primitives';
+
+/**
+ * Files as rows.
+ *
+ * The same information as the grid, ordered so it can be compared down a
+ * column: this is the view for "which of these is the big one" and "what did I
+ * add last week". Sorting lives here and nowhere else, because sorting only
+ * means something when things are in a line.
+ */
+
+interface FileListProps {
+  files: FileResource[];
+  uploads: UploadTask[];
+  selectedId: string | null;
+  sortBy: FileSortField;
+  sortOrder: 'asc' | 'desc';
+  onSort: (field: FileSortField) => void;
+  onSelect: (file: FileResource) => void;
+}
+
+export function FileList({
+  files,
+  uploads,
+  selectedId,
+  sortBy,
+  sortOrder,
+  onSort,
+  onSelect,
+}: FileListProps) {
+  return (
+    <table className="w-full border-collapse text-left">
+      <thead>
+        <tr className="border-b border-line">
+          <SortHeader
+            field="filename"
+            {...{ sortBy, sortOrder, onSort }}
+            className="w-full pl-3 sm:pl-4"
+          >
+            Name
+          </SortHeader>
+          <th scope="col" className="field-label hidden px-3 py-2.5 font-semibold lg:table-cell">
+            Type
+          </th>
+          <SortHeader
+            field="size"
+            {...{ sortBy, sortOrder, onSort }}
+            className="hidden sm:table-cell"
+          >
+            Size
+          </SortHeader>
+          <SortHeader
+            field="createdAt"
+            {...{ sortBy, sortOrder, onSort }}
+            className="hidden md:table-cell"
+          >
+            Added
+          </SortHeader>
+          <th scope="col" className="px-3 py-2.5 pr-3 sm:pr-4">
+            <span className="sr-only">Sharing</span>
+          </th>
+        </tr>
+      </thead>
+
+      <tbody>
+        {uploads.map((task) => (
+          <UploadRow key={task.id} task={task} />
+        ))}
+
+        {files.map((file) => (
+          <tr
+            key={file.id}
+            onClick={() => onSelect(file)}
+            className={cx(
+              'tile-in cursor-pointer border-b border-line last:border-b-0',
+              file.id === selectedId ? 'bg-honey-wash' : 'hover:bg-sunken/70',
+            )}
+          >
+            <td className="w-full max-w-0 py-2 pl-3 pr-3 sm:pl-4">
+              <div className="flex items-center gap-3">
+                <FileThumbnail
+                  fileId={file.id}
+                  filename={file.filename}
+                  contentType={file.contentType}
+                  size="row"
+                />
+                <div className="min-w-0">
+                  <button
+                    type="button"
+                    className="block max-w-full truncate text-left text-[13px] font-semibold text-ink"
+                    title={file.filename}
+                  >
+                    {file.filename}
+                  </button>
+                  {/* The columns hidden on a narrow screen reappear here. */}
+                  <p className="truncate text-[12px] text-faint sm:hidden">
+                    {formatBytes(file.size)} · {formatDate(file.createdAt)}
+                  </p>
+                </div>
+              </div>
+            </td>
+
+            <td className="hidden px-3 py-2 text-[13px] text-muted lg:table-cell">
+              {formatContentType(file.contentType)}
+            </td>
+            <td className="hidden whitespace-nowrap px-3 py-2 text-[13px] text-muted sm:table-cell">
+              {formatBytes(file.size)}
+            </td>
+            <td
+              className="hidden whitespace-nowrap px-3 py-2 text-[13px] text-muted md:table-cell"
+              title={formatDateTime(file.createdAt)}
+            >
+              {formatDate(file.createdAt)}
+            </td>
+
+            <td className="py-2 pl-3 pr-3 text-right sm:pr-4">
+              <ShareState shared={file.visibility === 'PUBLIC'} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function SortHeader({
+  field,
+  sortBy,
+  sortOrder,
+  onSort,
+  className,
+  children,
+}: {
+  field: FileSortField;
+  sortBy: FileSortField;
+  sortOrder: 'asc' | 'desc';
+  onSort: (field: FileSortField) => void;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const active = sortBy === field;
+
+  return (
+    <th
+      scope="col"
+      // Conveys the sort to assistive technology, which cannot see the caret.
+      aria-sort={active ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none'}
+      className={cx('px-3 py-2.5', className)}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(field)}
+        className={cx(
+          'field-label inline-flex items-center gap-1 font-semibold hover:text-ink',
+          active && 'text-ink',
+        )}
+      >
+        {children}
+        <span aria-hidden="true" className={cx('text-[8px]', !active && 'opacity-0')}>
+          {sortOrder === 'asc' ? '▲' : '▼'}
+        </span>
+      </button>
+    </th>
+  );
+}
+
+function UploadRow({ task }: { task: UploadTask }) {
+  const Glyph = fileGlyphFor(task.contentType);
+  const failed = task.status === 'failed';
+
+  return (
+    <tr className="tile-in border-b border-line">
+      <td colSpan={5} className="px-3 py-2.5 sm:px-4">
+        <div className="flex items-center gap-3">
+          <Glyph className={cx('size-5 shrink-0', failed ? 'text-alert' : 'text-muted')} />
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-semibold text-ink">{task.filename}</p>
+
+            {/* A plain track, because a row has no area to fill the way a tile does. */}
+            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-sunken">
+              <div
+                className={cx(
+                  'h-full rounded-full transition-[width]',
+                  failed ? 'bg-alert' : 'bg-honey',
+                )}
+                style={{ width: `${task.status === 'transferring' ? task.progress : 100}%` }}
+              />
+            </div>
+          </div>
+
+          <span
+            aria-live="polite"
+            className={cx(
+              'shrink-0 text-[12px] font-medium',
+              failed ? 'text-alert' : 'text-honey-strong',
+            )}
+          >
+            {failed ? 'Failed' : task.status === 'transferring' ? `${task.progress}%` : 'Checking…'}
+          </span>
+        </div>
+      </td>
+    </tr>
+  );
+}
