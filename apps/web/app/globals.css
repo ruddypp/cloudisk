@@ -3,19 +3,13 @@
 /*
   Design tokens.
 
-  The product's whole subject is custody: what a client claimed about a file
-  versus what the server measured. Two rules carry that idea through the
-  interface, and everything else stays quiet so they can.
+  White and yellow, deliberately committed to. The page is a warm white rather
+  than a pure one, so that a file's own colours — thumbnails, photographs — are
+  the brightest thing on screen. Yellow does one job: it marks what the person
+  is acting on. Selection, the active filter, the primary action, and an upload
+  in flight. Nothing decorative is yellow, so yellow always means "here".
 
-  1. Typography encodes provenance. Anything a person wrote — a filename, a
-     display name — is set in the sans face. Anything the server measured — a
-     size, a content type, a checksum, a share token, a timestamp — is set in
-     mono. The split is legible before a single label is read.
-
-  2. Colour encodes disclosure. Petrol is the resting, private, system state and
-     carries every primary action. Amber appears only where a file is exposed to
-     people outside the account. Wax appears only where something is destroyed.
-     A screen with no amber on it is a screen with nothing shared.
+  Red appears only where something is destroyed. There is no third accent.
 */
 
 @theme inline {
@@ -29,71 +23,51 @@
   --color-muted: var(--muted);
   --color-faint: var(--faint);
 
-  --color-petrol: var(--petrol);
-  --color-petrol-ink: var(--petrol-ink);
-  --color-petrol-soft: var(--petrol-soft);
+  --color-honey: var(--honey);
+  --color-honey-strong: var(--honey-strong);
+  --color-honey-ink: var(--honey-ink);
+  --color-honey-wash: var(--honey-wash);
+  --color-honey-line: var(--honey-line);
 
-  --color-amber: var(--amber);
-  --color-amber-soft: var(--amber-soft);
+  --color-alert: var(--alert);
+  --color-alert-wash: var(--alert-wash);
 
-  --color-wax: var(--wax);
-  --color-wax-soft: var(--wax-soft);
-
-  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, 'SF Mono', monospace;
 
-  --radius-control: 6px;
-  --radius-panel: 10px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-tile: 14px;
 }
 
 :root {
+  /*
+    Committed to a light interface. Declaring it keeps form controls, scrollbars
+    and the like light for someone whose system is set to dark, rather than
+    leaving half the page painted by the browser.
+  */
   color-scheme: light;
 
-  --paper: #f1f3f7;
+  --paper: #fbf9f2;
   --surface: #ffffff;
-  --sunken: #e8ecf2;
-  --line: #dbe0e9;
-  --line-strong: #bfc7d4;
+  --sunken: #f4f1e7;
+  --line: #eae6da;
+  --line-strong: #d8d3c3;
 
-  --ink: #10131a;
-  --muted: #576070;
-  --faint: #838c9a;
+  --ink: #17160f;
+  --muted: #6c6a5c;
+  --faint: #9b978a;
 
-  --petrol: #0f5f63;
-  --petrol-ink: #ffffff;
-  --petrol-soft: #e0efef;
+  /* The fill. Bright enough to lead the eye, dark text sits on it. */
+  --honey: #f7c948;
+  /* The same hue, darkened until it passes contrast as text on white. */
+  --honey-strong: #8a6400;
+  --honey-ink: #17160f;
+  --honey-wash: #fdf4dc;
+  --honey-line: #f0d98f;
 
-  --amber: #9a5400;
-  --amber-soft: #fbeeda;
-
-  --wax: #93322a;
-  --wax-soft: #fae8e5;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-
-    --paper: #0c0f14;
-    --surface: #14181f;
-    --sunken: #0f131a;
-    --line: #232a34;
-    --line-strong: #38414f;
-
-    --ink: #e7ecf3;
-    --muted: #98a2b1;
-    --faint: #6d7684;
-
-    --petrol: #3fb1b0;
-    --petrol-ink: #06201f;
-    --petrol-soft: #10302f;
-
-    --amber: #d99333;
-    --amber-soft: #30230e;
-
-    --wax: #e0736a;
-    --wax-soft: #331715;
-  }
+  --alert: #a52a1f;
+  --alert-wash: #fbeceb;
 }
 
 * {
@@ -107,40 +81,54 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Every value the server measured, wherever it appears. */
-.measured {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
-}
-
-/* Section and column headings: small, wide, quiet. */
-.eyebrow {
-  font-family: var(--font-mono);
+/* Column headings and small state labels. */
+.field-label {
   font-size: 0.6875rem;
-  letter-spacing: 0.12em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--faint);
 }
 
+/*
+  Focus is drawn in ink rather than in the accent colour. Yellow already means
+  "the thing you are acting on", and a yellow focus ring on a yellow button
+  would disappear exactly where it is needed most.
+*/
 :focus-visible {
-  outline: 2px solid var(--petrol);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
-  border-radius: 3px;
+  border-radius: 4px;
 }
 
 /*
-  The upload row fills with a petrol tint as bytes transfer, so progress is a
-  property of the record itself rather than a separate widget floating beside it.
+  The signature: an uploading tile fills with honey from the bottom, so progress
+  is a property of the file itself rather than a bar parked somewhere else on
+  the page.
 */
-.transfer-tint {
+.tile-filling {
   background-image: linear-gradient(
-    to right,
-    var(--petrol-soft) 0%,
-    var(--petrol-soft) var(--transfer-progress, 0%),
-    transparent var(--transfer-progress, 0%)
+    to top,
+    var(--honey) 0%,
+    var(--honey) var(--upload-progress, 0%),
+    transparent var(--upload-progress, 0%)
   );
-  transition: background-image 200ms linear;
+  transition: background-image 180ms linear;
+}
+
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.tile-in {
+  animation: tile-in 200ms ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -151,19 +139,4 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-@keyframes record-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.record-in {
-  animation: record-in 220ms ease-out both;
 }

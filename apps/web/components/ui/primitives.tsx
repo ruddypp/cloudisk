@@ -1,26 +1,27 @@
 'use client';
 
 import { forwardRef, useId } from 'react';
+import { cx } from '@/lib/cx';
 
 /**
- * The small set of controls every screen is built from.
+ * The controls every screen is built from.
  *
- * Deliberately not a component library: four elements with one variant axis
- * each is the whole surface this product needs, and keeping it that small is
- * what stops a dozen almost-identical buttons appearing over time.
+ * Four elements with one variant axis each. Keeping the set this small is what
+ * stops a dozen almost-identical buttons appearing over the life of a project.
  */
 
-export function cx(...values: Array<string | false | null | undefined>): string {
-  return values.filter(Boolean).join(' ');
-}
+// Re-exported so a component file has one import for the whole toolkit.
+export { cx };
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary: 'bg-petrol text-petrol-ink hover:opacity-90 active:opacity-100',
+  // Honey means "this is the thing you came here to do". Exactly one button on
+  // any screen wears it.
+  primary: 'bg-honey text-honey-ink hover:brightness-[0.96] active:brightness-[0.92]',
   secondary: 'bg-surface text-ink border border-line-strong hover:bg-sunken',
-  ghost: 'text-muted hover:text-ink hover:bg-sunken',
-  danger: 'text-wax border border-wax/35 hover:bg-wax-soft',
+  ghost: 'text-muted hover:bg-sunken hover:text-ink',
+  danger: 'text-alert hover:bg-alert-wash',
 };
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -36,13 +37,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   return (
     <button
       ref={ref}
-      // A loading button stays mounted and keeps its width, so the layout does
-      // not jump while a request is in flight.
+      // A loading button keeps its place and its width, so nothing on the page
+      // moves while a request is in flight.
       disabled={disabled || loading}
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-control font-medium',
-        'transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-        size === 'sm' ? 'h-8 px-3 text-[13px]' : 'h-10 px-4 text-sm',
+        'inline-flex shrink-0 items-center justify-center gap-2 rounded-control font-semibold',
+        'transition-[background-color,color,filter] disabled:cursor-not-allowed disabled:opacity-45',
+        size === 'sm' ? 'h-9 px-3 text-[13px]' : 'h-11 px-5 text-sm',
         BUTTON_VARIANTS[variant],
         className,
       )}
@@ -59,7 +60,7 @@ export function Spinner({ className }: { className?: string }) {
     <span
       aria-hidden="true"
       className={cx(
-        'inline-block size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent',
+        'inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent',
         className,
       )}
     />
@@ -81,25 +82,25 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
 
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-[13px] font-medium text-ink">
+      <label htmlFor={id} className="text-[13px] font-semibold text-ink">
         {label}
       </label>
       <input
         ref={ref}
         id={id}
-        // Announces the error to a screen reader without needing a live region.
+        // Announced to a screen reader without needing a live region.
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         className={cx(
-          'h-10 rounded-control border bg-surface px-3 text-sm text-ink',
-          'placeholder:text-faint transition-colors',
-          error ? 'border-wax' : 'border-line-strong focus:border-petrol',
+          'h-11 rounded-control border bg-surface px-3.5 text-sm text-ink',
+          'transition-colors placeholder:text-faint',
+          error ? 'border-alert' : 'border-line-strong focus:border-ink',
           className,
         )}
         {...rest}
       />
       {error ? (
-        <p id={`${id}-error`} className="text-[13px] text-wax">
+        <p id={`${id}-error`} className="text-[13px] text-alert">
           {error}
         </p>
       ) : hint ? (
@@ -112,44 +113,33 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field(
 });
 
 /**
- * The disclosure state of a file, and the only place amber appears in a resting
- * interface. Seeing amber anywhere means something is reachable from outside
- * the account.
+ * Whether a file is reachable from outside the account.
+ *
+ * The two states are drawn asymmetrically rather than as two coloured chips:
+ * shared gets a marker, private gets nothing at all. A screen with no markers
+ * on it is a screen with nothing shared, readable without reading.
  */
-export function VisibilityBadge({ visibility }: { visibility: 'PRIVATE' | 'PUBLIC' }) {
-  const isPublic = visibility === 'PUBLIC';
+export function ShareState({ shared, className }: { shared: boolean; className?: string }) {
+  if (!shared) return null;
 
   return (
     <span
       className={cx(
-        'eyebrow inline-flex items-center gap-1.5 rounded-full px-2 py-1',
-        isPublic ? 'bg-amber-soft text-amber' : 'bg-sunken text-muted',
+        'inline-flex items-center gap-1.5 rounded-full bg-honey-wash px-2 py-0.5',
+        'text-[11px] font-semibold text-honey-strong',
+        className,
       )}
     >
-      <span
-        aria-hidden="true"
-        className={cx('size-1.5 rounded-full', isPublic ? 'bg-amber' : 'bg-faint')}
-      />
-      {isPublic ? 'Shared' : 'Private'}
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-honey-strong" />
+      Shared
     </span>
   );
 }
 
-export function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <section className={cx('rounded-panel border border-line bg-surface', className)}>
-      {children}
-    </section>
-  );
-}
-
-/** Inline failure notice. Always says what happened, never just that it did. */
+/** Inline failure notice. Says what happened, never just that something did. */
 export function ErrorNote({ children }: { children: React.ReactNode }) {
   return (
-    <p
-      role="alert"
-      className="rounded-control border border-wax/30 bg-wax-soft px-3 py-2 text-[13px] text-wax"
-    >
+    <p role="alert" className="rounded-control bg-alert-wash px-3.5 py-2.5 text-[13px] text-alert">
       {children}
     </p>
   );
