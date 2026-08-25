@@ -41,9 +41,18 @@ const config: NextConfig = {
         headers: [
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-          // No part of this app is meant to be embedded, and share pages in
-          // particular must not be frameable into a phishing surface.
-          { key: 'X-Frame-Options', value: 'DENY' },
+          /**
+           * No part of this app is meant to be embedded by anyone else, and a
+           * share page least of all — framed into a look-alike, its Download
+           * button becomes a clickjacking target.
+           *
+           * `SAMEORIGIN` in development so the app can be framed by itself for
+           * responsive checks; cross-site framing is refused in both modes.
+           */
+          {
+            key: 'X-Frame-Options',
+            value: process.env.NODE_ENV === 'production' ? 'DENY' : 'SAMEORIGIN',
+          },
         ],
       },
     ];
