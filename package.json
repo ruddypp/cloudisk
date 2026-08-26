@@ -11,14 +11,16 @@
     "build": "pnpm --filter @sfs/contracts build && pnpm --filter @sfs/api build && pnpm --filter @sfs/web build",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm --filter @sfs/api test",
+    "test": "pnpm -r test",
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down",
     "infra:reset": "docker compose down -v && docker compose up -d",
     "db:migrate": "pnpm --filter @sfs/api db:deploy",
     "db:studio": "pnpm --filter @sfs/api db:studio",
     "setup": "pnpm install && pnpm infra:up && pnpm --filter @sfs/api setup",
-    "db:migrate:dev": "pnpm --filter @sfs/api db:migrate"
+    "db:migrate:dev": "pnpm --filter @sfs/api db:migrate",
+    "test:api": "pnpm --filter @sfs/api test",
+    "test:web": "pnpm --filter @sfs/web test"
   },
   "devDependencies": {
     "prettier": "^3.4.2",
