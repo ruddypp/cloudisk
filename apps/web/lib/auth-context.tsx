@@ -10,7 +10,12 @@ import type {
   RegisterRequest,
   StorageUsage,
 } from '@sfs/contracts';
-import { apiRequest, restoreSession, setAccessToken } from './api-client';
+import {
+  apiRequest,
+  restoreSession,
+  setAccessToken,
+  setSessionExpiredHandler,
+} from './api-client';
 
 /**
  * Session state for the whole app.
@@ -70,6 +75,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, [loadCurrentUser]);
+
+  /**
+   * Reacts to a session that has expired while the app was open.
+   *
+   * Distinct from `signOut`: the server has already stopped honouring this
+   * session, so there is nothing to revoke — only local state to clear and a
+   * person to send somewhere useful.
+   */
+  useEffect(() => {
+    setSessionExpiredHandler(() => {
+      setAccessToken(null);
+      setUser(null);
+      setStorage(null);
+      setStatus('anonymous');
+      router.replace('/login?reason=session-expired');
+    });
+
+    return () => setSessionExpiredHandler(null);
+  }, [router]);
 
   const adoptSession = useCallback(
     async (session: AuthSessionResponse) => {

@@ -28,6 +28,23 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
+/**
+ * Called when a request could not be authenticated and refreshing did not help.
+ *
+ * At that point the session is gone for good and the only useful thing left is
+ * to send the person to sign in. Without this the app sits on the dashboard
+ * showing "invalid refresh token" as if it were a problem loading files, and
+ * offers no way forward.
+ *
+ * A callback rather than a redirect here, because this module knows nothing
+ * about routing and should not start knowing.
+ */
+let onSessionExpired: (() => void) | null = null;
+
+export function setSessionExpiredHandler(handler: (() => void) | null): void {
+  onSessionExpired = handler;
+}
+
 /** A failure the API described. Carries the machine-readable code. */
 export class ApiError extends Error {
   readonly status: number;
@@ -146,6 +163,9 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (response.status === 401 && options.authenticated !== false) {
     if (await refreshSession()) {
       response = await send(path, options);
+    } else {
+      // Refresh failed, so this is not a hiccup — the session is over.
+      onSessionExpired?.();
     }
   }
 

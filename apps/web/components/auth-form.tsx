@@ -38,7 +38,7 @@ const COPY = {
   },
 } as const;
 
-export function AuthForm({ mode }: { mode: Mode }) {
+export function AuthForm({ mode, notice }: { mode: Mode; notice?: string }) {
   const router = useRouter();
   const { signIn, signUp } = useAuth();
   const copy = COPY[mode];
@@ -114,6 +114,16 @@ export function AuthForm({ mode }: { mode: Mode }) {
       </header>
 
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+        {/*
+          A notice, not an error: nothing went wrong, the session simply ran its
+          course. Drawn calmly so it reads as information rather than a failure.
+        */}
+        {notice ? (
+          <p className="rounded-control bg-honey-wash px-3.5 py-2.5 text-[13px] text-ink">
+            {notice}
+          </p>
+        ) : null}
+
         {formError ? <ErrorNote>{formError}</ErrorNote> : null}
 
         {mode === 'signup' ? (
