@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, closeDatabase, resetDatabase } from '../helpers/harness.js';
+import { prisma } from '../../src/lib/prisma.js';
 import { TEXT_BYTES, registerUser, uploadFile, type TestUser } from '../helpers/fixtures.js';
 import type { FileResource } from '@sfs/contracts';
 
@@ -28,6 +29,8 @@ describe('publishing a file', () => {
     expect(published.visibility).toBe('PUBLIC');
     expect(published.share).not.toBeNull();
     expect(published.share!.url).toBe(`http://localhost:3000/s/${published.share!.token}`);
+    // The API link is relative and points at the plural collection.
+    expect(published.links.share?.href).toBe(`/api/v1/shares/${published.share!.token}`);
   });
 
   it('uses a high-entropy token rather than a guessable identifier', async () => {
@@ -64,7 +67,7 @@ describe('anonymous access to a shared file', () => {
   it('serves metadata without any authentication', async () => {
     const published = await publish(await uploadFile(owner, { filename: 'holiday.png' }));
 
-    const response = await client().get(`/api/v1/share/${published.share!.token}`).expect(200);
+    const response = await client().get(`/api/v1/shares/${published.share!.token}`).expect(200);
 
     expect(response.body.filename).toBe('holiday.png');
     expect(response.body.ownerDisplayName).toBe('Rudy');
@@ -72,12 +75,13 @@ describe('anonymous access to a shared file', () => {
 
   it('discloses nothing about the owner or the file beyond what is needed', async () => {
     const published = await publish(await uploadFile(owner));
-    const response = await client().get(`/api/v1/share/${published.share!.token}`).expect(200);
+    const response = await client().get(`/api/v1/shares/${published.share!.token}`).expect(200);
 
     expect(Object.keys(response.body).sort()).toEqual([
       'contentType',
       'createdAt',
       'filename',
+      'links',
       'ownerDisplayName',
       'size',
     ]);
@@ -91,7 +95,7 @@ describe('anonymous access to a shared file', () => {
     const published = await publish(await uploadFile(owner));
 
     const response = await client()
-      .get(`/api/v1/share/${published.share!.token}/download`)
+      .get(`/api/v1/shares/${published.share!.token}/download`)
       .expect(302);
 
     expect(response.headers['location']).toContain('attachment');
@@ -100,7 +104,7 @@ describe('anonymous access to a shared file', () => {
 
   it('asks search engines not to index shared files', async () => {
     const published = await publish(await uploadFile(owner));
-    const response = await client().get(`/api/v1/share/${published.share!.token}`).expect(200);
+    const response = await client().get(`/api/v1/shares/${published.share!.token}`).expect(200);
 
     // Share links get pasted into chat apps and crawled from there.
     expect(response.headers['x-robots-tag']).toBe('noindex, nofollow');
@@ -112,7 +116,7 @@ describe('revoking a share link', () => {
     const published = await publish(await uploadFile(owner));
     const token = published.share!.token;
 
-    await client().get(`/api/v1/share/${token}`).expect(200);
+    await client().get(`/api/v1/shares/${token}`).expect(200);
 
     const madePrivate = await owner.agent
       .patch(`/api/v1/files/${published.id}`)
@@ -121,8 +125,8 @@ describe('revoking a share link', () => {
       .expect(200);
 
     expect(madePrivate.body.share).toBeNull();
-    await client().get(`/api/v1/share/${token}`).expect(404);
-    await client().get(`/api/v1/share/${token}/download`).expect(404);
+    await client().get(`/api/v1/shares/${token}`).expect(404);
+    await client().get(`/api/v1/shares/${token}/download`).expect(404);
   });
 
   it('does not resurrect an old link when the file is published again', async () => {
@@ -140,8 +144,8 @@ describe('revoking a share link', () => {
     // The token is destroyed on going private, so republishing mints a new one.
     // Anyone holding the old link stays locked out.
     expect(republished.share!.token).not.toBe(original);
-    await client().get(`/api/v1/share/${original}`).expect(404);
-    await client().get(`/api/v1/share/${republished.share!.token}`).expect(200);
+    await client().get(`/api/v1/shares/${original}`).expect(404);
+    await client().get(`/api/v1/shares/${republished.share!.token}`).expect(200);
   });
 
   it('rotates the token on request while the file stays public', async () => {
@@ -155,8 +159,8 @@ describe('revoking a share link', () => {
       .expect(200);
 
     expect(rotated.body.share.token).not.toBe(original);
-    await client().get(`/api/v1/share/${original}`).expect(404);
-    await client().get(`/api/v1/share/${rotated.body.share.token}`).expect(200);
+    await client().get(`/api/v1/shares/${original}`).expect(404);
+    await client().get(`/api/v1/shares/${rotated.body.share.token}`).expect(200);
   });
 
   it('kills the link when the file is deleted', async () => {
@@ -164,19 +168,19 @@ describe('revoking a share link', () => {
     const token = published.share!.token;
 
     await owner.agent.delete(`/api/v1/files/${published.id}`).set(owner.auth).expect(204);
-    await client().get(`/api/v1/share/${token}`).expect(404);
+    await client().get(`/api/v1/shares/${token}`).expect(404);
   });
 });
 
 describe('share tokens that do not resolve', () => {
   it('answers 404 for a well-formed token that was never issued', async () => {
     await client()
-      .get(`/api/v1/share/${'a'.repeat(43)}`)
+      .get(`/api/v1/shares/${'a'.repeat(43)}`)
       .expect(404);
   });
 
   it('rejects a malformed token as a validation error', async () => {
-    const response = await client().get('/api/v1/share/too-short').expect(400);
+    const response = await client().get('/api/v1/shares/too-short').expect(400);
     expect(response.body.error.code).toBe('VALIDATION_ERROR');
   });
 
@@ -191,9 +195,9 @@ describe('share tokens that do not resolve', () => {
       .send({ visibility: 'PRIVATE' })
       .expect(200);
 
-    const revoked = await client().get(`/api/v1/share/${token}`).expect(404);
+    const revoked = await client().get(`/api/v1/shares/${token}`).expect(404);
     const neverExisted = await client()
-      .get(`/api/v1/share/${'b'.repeat(43)}`)
+      .get(`/api/v1/shares/${'b'.repeat(43)}`)
       .expect(404);
 
     expect(revoked.body.error.code).toBe(neverExisted.body.error.code);
@@ -222,7 +226,7 @@ describe('previews on a share page', () => {
     const published = await publish(await uploadFile(owner, { filename: 'holiday.png' }));
 
     const response = await client()
-      .get(`/api/v1/share/${published.share!.token}/preview`)
+      .get(`/api/v1/shares/${published.share!.token}/preview`)
       .expect(302);
 
     expect(response.headers['location']).toContain('memory://previews/');
@@ -238,7 +242,7 @@ describe('previews on a share page', () => {
       }),
     );
 
-    await client().get(`/api/v1/share/${published.share!.token}/preview`).expect(404);
+    await client().get(`/api/v1/shares/${published.share!.token}/preview`).expect(404);
   });
 
   it('stops previewing once the link is revoked', async () => {
@@ -251,6 +255,73 @@ describe('previews on a share page', () => {
       .send({ visibility: 'PRIVATE' })
       .expect(200);
 
-    await client().get(`/api/v1/share/${token}/preview`).expect(404);
+    await client().get(`/api/v1/shares/${token}/preview`).expect(404);
+  });
+});
+
+describe('reporting a shared file', () => {
+  it('accepts a report from someone with the link', async () => {
+    const published = await publish(await uploadFile(owner, { filename: 'holiday.png' }));
+
+    const response = await client()
+      .post(`/api/v1/shares/${published.share!.token}/reports`)
+      .send({ reason: 'COPYRIGHT', contactEmail: 'owner@rightsholder.example' })
+      .expect(201);
+
+    expect(response.body.reference).toEqual(expect.any(String));
+    expect(new Date(response.body.receivedAt).getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('stores the report against the file', async () => {
+    const published = await publish(await uploadFile(owner, { filename: 'holiday.png' }));
+
+    await client()
+      .post(`/api/v1/shares/${published.share!.token}/reports`)
+      .send({ reason: 'ILLEGAL', details: 'This is not theirs to share.' })
+      .expect(201);
+
+    const stored = await prisma.abuseReport.findMany({ where: { fileId: published.id } });
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.reason).toBe('ILLEGAL');
+    expect(stored[0]?.details).toBe('This is not theirs to share.');
+    expect(stored[0]?.reviewedAt).toBeNull();
+  });
+
+  it('answers the same way for a link that resolves and one that does not', async () => {
+    // Otherwise this unauthenticated endpoint becomes a way to test whether a
+    // token is live.
+    const published = await publish(await uploadFile(owner, { filename: 'holiday.png' }));
+
+    const real = await client()
+      .post(`/api/v1/shares/${published.share!.token}/reports`)
+      .send({ reason: 'OTHER' })
+      .expect(201);
+
+    const fake = await client()
+      .post(`/api/v1/shares/${'z'.repeat(43)}/reports`)
+      .send({ reason: 'OTHER' })
+      .expect(201);
+
+    expect(Object.keys(real.body).sort()).toEqual(Object.keys(fake.body).sort());
+    expect(await prisma.abuseReport.count()).toBe(1);
+  });
+
+  it('rejects a reason outside the fixed list', async () => {
+    const published = await publish(await uploadFile(owner, { filename: 'holiday.png' }));
+
+    await client()
+      .post(`/api/v1/shares/${published.share!.token}/reports`)
+      .send({ reason: 'BECAUSE_I_SAID_SO' })
+      .expect(400);
+  });
+
+  it('advertises the report route on the public representation', async () => {
+    const published = await publish(await uploadFile(owner, { filename: 'holiday.png' }));
+    const response = await client().get(`/api/v1/shares/${published.share!.token}`).expect(200);
+
+    expect(response.body.links.report).toEqual({
+      href: `/api/v1/shares/${published.share!.token}/reports`,
+      method: 'POST',
+    });
   });
 });
