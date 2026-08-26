@@ -118,61 +118,125 @@ export function isAllowedMimeType(value: string): value is AllowedMimeType {
 }
 
 /**
- * Extensions refused regardless of the declared content type.
+ * The extension each accepted type is allowed to carry.
  *
- * The allowlist above already rejects these, but filenames are attacker
- * controlled and end up in download headers and on users' disks, so the
- * extension is checked independently of the MIME type.
+ * The OWASP File Upload Cheat Sheet opens with "list allowed extensions" — an
+ * allowlist of extensions is its first principle, separate from validating the
+ * type. This map is that allowlist, and it does a second job: it ties the two
+ * together, so `report.pdf` cannot be declared as `image/png`.
+ */
+export const EXTENSIONS_BY_MIME: Record<AllowedMimeType, readonly string[]> = {
+  'image/jpeg': ['jpg', 'jpeg'],
+  'image/png': ['png'],
+  'image/gif': ['gif'],
+  'image/webp': ['webp'],
+  'image/avif': ['avif'],
+  'image/bmp': ['bmp'],
+  'image/tiff': ['tif', 'tiff'],
+
+  'application/pdf': ['pdf'],
+  'application/msword': ['doc'],
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['docx'],
+  'application/vnd.ms-excel': ['xls'],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx'],
+  'application/vnd.ms-powerpoint': ['ppt'],
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': ['pptx'],
+  'application/vnd.oasis.opendocument.text': ['odt'],
+  'application/vnd.oasis.opendocument.spreadsheet': ['ods'],
+  'application/rtf': ['rtf'],
+
+  'text/plain': ['txt', 'log'],
+  'text/csv': ['csv'],
+  'text/markdown': ['md', 'markdown'],
+  'application/json': ['json'],
+  'application/xml': ['xml'],
+
+  'application/zip': ['zip'],
+  'application/x-tar': ['tar'],
+  'application/gzip': ['gz', 'tgz'],
+  'application/x-7z-compressed': ['7z'],
+  'application/vnd.rar': ['rar'],
+
+  'audio/mpeg': ['mp3'],
+  'audio/ogg': ['ogg', 'oga'],
+  'audio/wav': ['wav'],
+  'audio/flac': ['flac'],
+  'audio/mp4': ['m4a'],
+
+  'video/mp4': ['mp4'],
+  'video/webm': ['webm'],
+  'video/quicktime': ['mov'],
+  'video/x-matroska': ['mkv'],
+};
+
+/** Every extension this service will store, flattened. */
+export const ALLOWED_FILE_EXTENSIONS: readonly string[] = Object.freeze(
+  Array.from(new Set(Object.values(EXTENSIONS_BY_MIME).flat())).sort(),
+);
+
+export function isAllowedExtension(extension: string): boolean {
+  return ALLOWED_FILE_EXTENSIONS.includes(extension);
+}
+
+export function extensionsFor(mimeType: AllowedMimeType): readonly string[] {
+  return EXTENSIONS_BY_MIME[mimeType];
+}
+
+/**
+ * Extensions refused wherever they appear in a filename.
+ *
+ * The allowlist above already decides what is stored, so this is the second
+ * layer OWASP asks for rather than the primary control. It exists to catch the
+ * double-extension trick the cheat sheet names first — `shell.php.jpg` passes
+ * an allowlist that only inspects the final extension, and fails here because
+ * *every* dot-separated segment is checked.
+ *
+ * The web-executable entries are the ones the Input Validation Cheat Sheet
+ * lists by name: asp, aspx, css, swf, xhtml, rhtml, shtml, jsp, js, pl, php,
+ * cgi.
  */
 export const BLOCKED_FILE_EXTENSIONS = [
-  'exe',
-  'com',
-  'bat',
-  'cmd',
-  'msi',
-  'scr',
-  'cpl',
-  'dll',
-  'sys',
-  'pif',
-  'jar',
-  'app',
-  'dmg',
-  'deb',
-  'rpm',
-  'sh',
-  'bash',
-  'zsh',
-  'ps1',
-  'psm1',
-  'vbs',
-  'vbe',
-  'js',
-  'mjs',
-  'cjs',
-  'jse',
-  'wsf',
-  'wsh',
-  'php',
-  'php3',
-  'php4',
-  'php5',
-  'php7',
-  'phtml',
-  'phar',
-  'asp',
-  'aspx',
-  'jsp',
-  'jspx',
-  'cgi',
-  'pl',
-  'py',
-  'rb',
-  'htaccess',
-  'htpasswd',
-  'html',
-  'htm',
-  'xhtml',
-  'shtml',
-  'svg', // stored-XSS vectors when rendered inline
+  // Native executables and installers
+  'exe', 'com', 'bat', 'cmd', 'msi', 'scr', 'cpl', 'dll', 'sys', 'pif',
+  'jar', 'app', 'dmg', 'deb', 'rpm', 'apk', 'msix', 'appx',
+  // Shells and scripting
+  'sh', 'bash', 'zsh', 'ps1', 'psm1', 'vbs', 'vbe', 'js', 'mjs', 'cjs', 'jse',
+  'wsf', 'wsh', 'lnk', 'reg', 'hta',
+  // Server-executable
+  'php', 'php3', 'php4', 'php5', 'php7', 'phtml', 'phar',
+  'asp', 'aspx', 'ashx', 'asmx', 'jsp', 'jspx', 'cgi', 'pl', 'py', 'rb', 'erb',
+  'rhtml', 'shtml', 'cfm', 'cfml',
+  // Server configuration
+  'htaccess', 'htpasswd', 'config', 'ini',
+  // Rendered in a browser, so a stored-XSS vector
+  'html', 'htm', 'xhtml', 'svg', 'xht', 'mhtml', 'css', 'swf',
+] as const;
+
+/**
+ * Filenames refused outright, whatever their extension resolves to.
+ *
+ * `crossdomain.xml` and `clientaccesspolicy.xml` are named in the Input
+ * Validation Cheat Sheet: served from a host with authentication, they grant
+ * cross-domain reads. `.htaccess`, `.htpasswd` and `web.config` change server
+ * behaviour for a whole directory.
+ */
+export const RESERVED_FILENAMES = [
+  'crossdomain.xml',
+  'clientaccesspolicy.xml',
+  '.htaccess',
+  '.htpasswd',
+  'web.config',
+  '.ds_store',
+  'desktop.ini',
+] as const;
+
+/**
+ * Windows device names, which are reserved at every directory level and with
+ * any extension. A file called `CON.png` cannot be written on Windows, and a
+ * filename that can never be saved is not a filename worth accepting.
+ */
+export const WINDOWS_RESERVED_BASENAMES = [
+  'con', 'prn', 'aux', 'nul',
+  'com1', 'com2', 'com3', 'com4', 'com5', 'com6', 'com7', 'com8', 'com9',
+  'lpt1', 'lpt2', 'lpt3', 'lpt4', 'lpt5', 'lpt6', 'lpt7', 'lpt8', 'lpt9',
 ] as const;
