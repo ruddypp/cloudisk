@@ -68,7 +68,7 @@ services:
       S3_SECRET_ACCESS_KEY: sfs_minio_secret_key
       S3_FORCE_PATH_STYLE: 'true'
     ports:
-      - '4000:4000'
+      - '${API_PORT:-4000}:4000'
 
   web:
     build:
@@ -84,7 +84,7 @@ services:
       # Server-rendered pages reach the API inside the network.
       API_INTERNAL_URL: http://api:4000
     ports:
-      - '3000:3000'
+      - '${WEB_PORT:-3000}:3000'
 
 volumes:
   postgres-data:
