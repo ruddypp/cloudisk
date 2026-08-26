@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import {
   ERROR_CODES,
+  EXTENSIONS_BY_MIME,
+  extensionOf,
   isPreviewableMimeType,
   type CompleteUploadRequest,
   type CreateUploadRequest,
@@ -227,7 +229,28 @@ export class FilesService {
     } = {};
 
     if (input.filename !== undefined) {
-      data.originalName = normaliseFilename(input.filename);
+      const renamed = normaliseFilename(input.filename);
+
+      /**
+       * A rename may not change what the file claims to be.
+       *
+       * The upload path ties the extension to the type the server verified from
+       * the bytes. Without the same check here, `report.pdf` could be renamed to
+       * `report.png` afterwards and the name would stop describing the contents
+       * — which is exactly what the extension allowlist exists to prevent.
+       */
+      const permitted = EXTENSIONS_BY_MIME[file.contentType as keyof typeof EXTENSIONS_BY_MIME];
+      if (permitted && !permitted.includes(extensionOf(renamed))) {
+        throw new BadRequestError(
+          ERROR_CODES.VALIDATION_ERROR,
+          `This file is ${file.contentType}, so its name must end in ${permitted
+            .map((extension) => `.${extension}`)
+            .join(' or ')}`,
+          [{ path: 'body.filename', message: 'Extension does not match the file type' }],
+        );
+      }
+
+      data.originalName = renamed;
     }
 
     const nextVisibility = input.visibility ?? file.visibility;

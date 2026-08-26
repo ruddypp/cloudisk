@@ -65,6 +65,14 @@ export class AuthController {
 
   private respondWithSession(res: Response, issued: IssuedSession, statusCode: number): void {
     setRefreshCookie(res, issued.refreshToken, issued.refreshTokenExpiresAt);
+
+    if (statusCode === 201) {
+      // The account has no address of its own — this API exposes no /users
+      // collection, deliberately — so the created principal is pointed at
+      // through the only resource that represents it.
+      res.setHeader('Location', '/api/v1/auth/me');
+    }
+
     const payload: AuthSessionResponse = issued.auth;
     res.status(statusCode).json(payload);
   }

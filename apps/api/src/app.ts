@@ -8,6 +8,7 @@ import { logger } from './lib/logger.js';
 import { ForbiddenError } from './lib/errors.js';
 import { requestContext } from './middleware/request-context.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
+import { requireJsonBody } from './middleware/content-negotiation.js';
 import { globalRateLimit } from './middleware/rate-limit.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createFilesRouter } from './modules/files/files.routes.js';
@@ -94,6 +95,9 @@ export function createApp(): Express {
    * so every request body here is a short piece of metadata. Leaving the default
    * 100 kB would accept payloads this API has no use for.
    */
+  // Runs before the parser: it ignores a body whose type it does not recognise,
+  // which would turn a Content-Type mistake into a confusing validation error.
+  app.use(requireJsonBody);
   app.use(express.json({ limit: '64kb' }));
   app.use(cookieParser());
   app.use(globalRateLimit);
@@ -103,7 +107,8 @@ export function createApp(): Express {
   const v1 = express.Router();
   v1.use('/auth', createAuthRouter());
   v1.use('/files', createFilesRouter());
-  v1.use('/share', createShareRouter());
+  // Plural, because it addresses a collection of shares and an item within it.
+  v1.use('/shares', createShareRouter());
   v1.use('/docs', createDocsRouter());
   app.use('/api/v1', v1);
 

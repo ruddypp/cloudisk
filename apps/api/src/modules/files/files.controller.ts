@@ -16,8 +16,10 @@ export class FilesController {
   createUpload = async (req: Request, res: Response): Promise<void> => {
     const user = currentUser(req);
     const result = await this.service.createUpload(user.id, body(req, createUploadRequestSchema));
-    // 201: the reservation is a resource that now exists, even though its bytes
-    // do not yet.
+
+    // 201 with the address of what was created, which is what the status is
+    // for: the reservation exists now, even though its bytes do not yet.
+    res.setHeader('Location', result.file.links.self.href);
     res.status(201).json(result);
   };
 

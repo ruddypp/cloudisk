@@ -1,7 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
-import { ERROR_CODES, isPreviewableMimeType, type PublicFileResource } from '@sfs/contracts';
+import {
+  ERROR_CODES,
+  isPreviewableMimeType,
+  type AbuseReportAcknowledgement,
+  type CreateAbuseReport,
+  type PublicFileResource,
+} from '@sfs/contracts';
 import { env } from '../../config/env.js';
 import { NotFoundError } from '../../lib/errors.js';
+import { logger } from '../../lib/logger.js';
 import { getStorage } from '../../lib/storage/index.js';
 import type { StorageProvider } from '../../lib/storage/types.js';
 import { FilesRepository } from '../files/files.repository.js';
@@ -16,17 +24,19 @@ import { toPublicFileResource } from '../files/files.mapper.js';
  * input, and nothing about the owner or the file's identity is disclosed.
  */
 export class ShareService {
+  private readonly db: PrismaClient;
   private readonly repository: FilesRepository;
   private readonly storage: StorageProvider;
 
   constructor(db: PrismaClient, storage: StorageProvider = getStorage()) {
+    this.db = db;
     this.repository = new FilesRepository(db);
     this.storage = storage;
   }
 
   async getSharedFile(token: string): Promise<PublicFileResource> {
     const file = await this.requireSharedFile(token);
-    return toPublicFileResource(file, file.owner);
+    return toPublicFileResource(file, file.owner, token);
   }
 
   async createDownloadUrl(token: string): Promise<{ url: string; filename: string }> {
@@ -60,6 +70,48 @@ export class ShareService {
     });
 
     return { url, contentType: file.contentType };
+  }
+
+  /**
+   * Records a report about a shared file.
+   *
+   * Deliberately says nothing back about the file. A report is filed by someone
+   * who already has the link, so confirming the file exists tells them nothing
+   * new — but returning a different answer for an unknown token would turn this
+   * unauthenticated endpoint into a way to test tokens. Every call that passes
+   * validation is acknowledged the same way.
+   */
+  async reportFile(
+    token: string,
+    input: CreateAbuseReport,
+    ipAddress: string | undefined,
+  ): Promise<AbuseReportAcknowledgement> {
+    const file = await this.repository.findSharedByToken(token);
+    const receivedAt = new Date();
+
+    if (file) {
+      const report = await this.db.abuseReport.create({
+        data: {
+          fileId: file.id,
+          reason: input.reason,
+          details: input.details?.slice(0, 2000) || null,
+          contactEmail: input.contactEmail?.slice(0, 254) || null,
+          ipAddress: ipAddress?.slice(0, 45) ?? null,
+        },
+      });
+
+      logger.warn(
+        { reportId: report.id, fileId: file.id, reason: input.reason },
+        'Abuse report filed against a shared file',
+      );
+
+      return { reference: report.id, receivedAt: report.createdAt.toISOString() };
+    }
+
+    // No row to attach it to. The reporter still gets an acknowledgement, so a
+    // stale link cannot be told apart from a live one.
+    logger.warn({ reason: input.reason }, 'Abuse report filed against an unresolvable link');
+    return { reference: randomUUID(), receivedAt: receivedAt.toISOString() };
   }
 
   /**

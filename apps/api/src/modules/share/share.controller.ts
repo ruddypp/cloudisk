@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
-import { shareTokenParamsSchema } from '@sfs/contracts';
-import { params } from '../../middleware/validate.js';
+import { createAbuseReportSchema, shareTokenParamsSchema } from '@sfs/contracts';
+import { body, params } from '../../middleware/validate.js';
 import type { ShareService } from './share.service.js';
 
 export class ShareController {
@@ -17,6 +17,20 @@ export class ShareController {
     // end up in a search index.
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     res.status(200).json(file);
+  };
+
+  report = async (req: Request, res: Response): Promise<void> => {
+    const { token } = params(req, shareTokenParamsSchema);
+    const acknowledgement = await this.service.reportFile(
+      token,
+      body(req, createAbuseReportSchema),
+      req.ip,
+    );
+
+    // 201: a report is a resource that now exists. It has no address a reporter
+    // may read back — the reference is for them to quote, not to fetch — so no
+    // Location header is offered.
+    res.status(201).json(acknowledgement);
   };
 
   preview = async (req: Request, res: Response): Promise<void> => {

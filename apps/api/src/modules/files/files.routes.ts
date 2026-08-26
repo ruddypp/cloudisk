@@ -8,7 +8,8 @@ import {
 import { prisma } from '../../lib/prisma.js';
 import { validate } from '../../middleware/validate.js';
 import { requireAuth } from '../../middleware/require-auth.js';
-import { uploadRateLimit } from '../../middleware/rate-limit.js';
+import { downloadRateLimit, uploadRateLimit } from '../../middleware/rate-limit.js';
+import { requireJsonAcceptable, useMethodNotAllowed } from '../../middleware/content-negotiation.js';
 import { FilesController } from './files.controller.js';
 import { FilesService } from './files.service.js';
 import { fileIdParamsSchema } from './files.schemas.js';
@@ -20,6 +21,21 @@ export function createFilesRouter(): Router {
   // Applied once for the whole router: every route below operates on the
   // caller's own files, so there is no unauthenticated path to leave uncovered.
   router.use(requireAuth);
+
+  /*
+    The redirect route is declared before the Accept check, for the same reason
+    as on the public share router: a browser following it states what it wants
+    at the end of the redirect, not in the middle.
+  */
+  router.get(
+    '/:fileId/download',
+    downloadRateLimit,
+    validate({ params: fileIdParamsSchema }),
+    controller.download,
+  );
+
+  // Everything below answers with JSON.
+  router.use(requireJsonAcceptable);
 
   router.post(
     '/uploads',
@@ -36,7 +52,6 @@ export function createFilesRouter(): Router {
 
   router.get('/', validate({ query: listFilesQuerySchema }), controller.list);
   router.get('/:fileId', validate({ params: fileIdParamsSchema }), controller.get);
-  router.get('/:fileId/download', validate({ params: fileIdParamsSchema }), controller.download);
   router.get(
     '/:fileId/preview-url',
     validate({ params: fileIdParamsSchema }),
@@ -44,6 +59,7 @@ export function createFilesRouter(): Router {
   );
   router.get(
     '/:fileId/download-url',
+    downloadRateLimit,
     validate({ params: fileIdParamsSchema }),
     controller.downloadUrl,
   );
@@ -55,6 +71,10 @@ export function createFilesRouter(): Router {
   );
 
   router.delete('/:fileId', validate({ params: fileIdParamsSchema }), controller.remove);
+
+  // Registered last, so it sees this router's finished route table and can
+  // answer 405 instead of 404 for a path addressed with the wrong method.
+  useMethodNotAllowed(router);
 
   return router;
 }
