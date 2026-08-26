@@ -1,6 +1,7 @@
 import type { ZodTypeAny } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import {
+  createAbuseReportSchema,
   completeUploadRequestSchema,
   createUploadRequestSchema,
   listFilesQuerySchema,
@@ -56,6 +57,9 @@ function errorResponse(description: string) {
 /** Applied to every operation, so error handling is documented once. */
 const COMMON_ERRORS = {
   '400': errorResponse('The request failed validation.'),
+  '405': errorResponse('The path exists but does not support this method. See the Allow header.'),
+  '406': errorResponse('The Accept header does not admit application/json.'),
+  '415': errorResponse('A request body was sent as something other than application/json.'),
   '429': errorResponse('Rate limit exceeded.'),
   '500': errorResponse('Unexpected server error.'),
 };
@@ -93,6 +97,11 @@ const shareTokenParameter = {
   schema: { type: 'string', minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]+$' },
 };
 
+const abuseReportAcknowledgementSchema = z.object({
+  reference: z.string().describe('For the reporter to quote. Not a lookup key.'),
+  receivedAt: z.string().datetime(),
+});
+
 const previewUrlSchema = z.object({
   url: z.string().url().describe('Presigned, expiring, served inline. Intended for an <img> tag.'),
   contentType: z.string().describe('The type established by inspecting the bytes.'),
@@ -114,10 +123,18 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         security: [],
         requestBody: jsonBody(ref('RegisterRequest', registerRequestSchema), 'New account details'),
         responses: {
-          '201': jsonResponse(
-            ref('AuthSession', authSessionSchema),
-            'Account created. The refresh token is set as an httpOnly cookie.',
-          ),
+          '201': {
+            ...jsonResponse(
+              ref('AuthSession', authSessionSchema),
+              'Account created. The refresh token is set as an httpOnly cookie.',
+            ),
+            headers: {
+              Location: {
+                description: 'The resource representing the new account.',
+                schema: { type: 'string', example: '/api/v1/auth/me' },
+              },
+            },
+          },
           '409': errorResponse('That email address is already registered.'),
           ...COMMON_ERRORS,
         },
@@ -199,10 +216,18 @@ export function buildOpenApiDocument(): Record<string, unknown> {
           'Declared filename, content type, and size',
         ),
         responses: {
-          '201': jsonResponse(
-            ref('CreateUploadResponse', createUploadResponseSchema),
-            'Reservation created and upload ticket issued.',
-          ),
+          '201': {
+            ...jsonResponse(
+              ref('CreateUploadResponse', createUploadResponseSchema),
+              'Reservation created and upload ticket issued.',
+            ),
+            headers: {
+              Location: {
+                description: 'The file resource that was created.',
+                schema: { type: 'string', example: '/api/v1/files/{fileId}' },
+              },
+            },
+          },
           '409': errorResponse('The upload would exceed the storage quota.'),
           ...AUTH_REQUIRED,
           ...COMMON_ERRORS,
@@ -225,9 +250,10 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         responses: {
           '200': jsonResponse(ref('File', fileResourceSchema), 'File is ready.'),
           '404': errorResponse('No such file for this user.'),
-          '415': errorResponse('Stored bytes do not match the declared content type.'),
           ...AUTH_REQUIRED,
           ...COMMON_ERRORS,
+          // Stated after the spread so this meaning replaces the generic one.
+          '415': errorResponse('Stored bytes do not match the declared content type.'),
         },
       },
     },
@@ -337,14 +363,14 @@ export function buildOpenApiDocument(): Record<string, unknown> {
         responses: {
           '200': jsonResponse(ref('PreviewUrl', previewUrlSchema), 'A short-lived preview URL.'),
           '404': errorResponse('No such file for this user.'),
-          '415': errorResponse('This file type cannot be previewed.'),
           ...AUTH_REQUIRED,
           ...COMMON_ERRORS,
+          '415': errorResponse('This file type cannot be previewed.'),
         },
       },
     },
 
-    '/api/v1/share/{token}': {
+    '/api/v1/shares/{token}': {
       get: {
         tags: ['Sharing'],
         summary: 'Metadata for a publicly shared file',
@@ -359,7 +385,29 @@ export function buildOpenApiDocument(): Record<string, unknown> {
       },
     },
 
-    '/api/v1/share/{token}/preview': {
+    '/api/v1/shares/{token}/reports': {
+      post: {
+        tags: ['Sharing'],
+        summary: 'Report a shared file as illegal, infringing, or abusive',
+        description:
+          'The OWASP File Upload Cheat Sheet asks that a service hosting user files let people report illegal content and let copyright owners report abuse. No authentication: whoever holds the link is exactly who needs this. Answers identically whether or not the token resolves, so it cannot be used to test tokens.',
+        security: [],
+        parameters: [shareTokenParameter],
+        requestBody: jsonBody(
+          ref('CreateAbuseReport', createAbuseReportSchema),
+          'The reason, and optionally details and a contact address',
+        ),
+        responses: {
+          '201': jsonResponse(
+            ref('AbuseReportAcknowledgement', abuseReportAcknowledgementSchema),
+            'The report was recorded.',
+          ),
+          ...COMMON_ERRORS,
+        },
+      },
+    },
+
+    '/api/v1/shares/{token}/preview': {
       get: {
         tags: ['Sharing'],
         summary: 'Render a shared image',
@@ -378,7 +426,7 @@ export function buildOpenApiDocument(): Record<string, unknown> {
       },
     },
 
-    '/api/v1/share/{token}/download': {
+    '/api/v1/shares/{token}/download': {
       get: {
         tags: ['Sharing'],
         summary: 'Download a publicly shared file',
