@@ -43,7 +43,7 @@ Optional:
 
 ```bash
 pnpm --filter @sfs/api db:seed   # demo@example.com / demo-password-123
-pnpm test                        # 150 tests against a real Postgres
+pnpm test                        # 216 tests against a real Postgres
 pnpm build                       # production build of both apps
 ```
 
@@ -252,6 +252,10 @@ and may change.
 
 `requestId` matches the `X-Request-Id` response header and the server log line.
 
+Status codes follow the tables in Microsoft's guide: `201` carries a `Location`,
+`405` carries an `Allow`, `415` answers a body sent as something other than
+JSON, and `406` answers an `Accept` header that cannot be satisfied.
+
 ### Authentication
 
 |        |                    |                                                   |
@@ -321,7 +325,11 @@ every file a user owns is not an acceptable search.
 
 ## Security
 
-Mapped against the [OWASP File Upload Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html).
+Every item in the [OWASP File Upload Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)
+and in [Microsoft's REST API design guide](https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design)
+is walked through in **[docs/COMPLIANCE.md](docs/COMPLIANCE.md)**, with a pointer
+to where it lives or a plain statement that it is not implemented. The table
+below is the short version.
 
 | Risk                   | Handling                                                                                                |
 | ---------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -347,7 +355,7 @@ cookie, and the example JWT secret.
 ## Tests
 
 ```bash
-pnpm test              # 150 tests
+pnpm test              # 216 tests
 pnpm --filter @sfs/api test:coverage
 ```
 
@@ -371,6 +379,12 @@ What the tests are actually for:
 - **The preview exception is held narrow by tests**, not by a comment: a text
   file must answer 415, a shared non-image must answer 404, and a revoked link
   must stop previewing.
+- **Every bypass the OWASP cheat sheet names has a test.** `shell.php.jpg`,
+  null-byte truncation, `CON.png`, `crossdomain.xml`, `.htaccess-backup.png`,
+  and the `css`/`swf`/`rhtml`/`shtml` extensions the Input Validation sheet
+  lists.
+- **The HTTP contract is asserted against the guide's own tables** — a `201`
+  without a `Location`, or a `404` where `405` belongs, fails a test.
 
 One implementation bug was found this way and fixed: the maintenance worker used
 to mark a file purged even when deleting its object had failed, which would have
@@ -435,7 +449,16 @@ one that has not been thought about.
    next sweep. A trash retention window would be a `deleted_at` comparison in
    one query.
 
-6. **The API image is 645 MB, and most of it is Prisma.** The client, its query
+6. **Antivirus scanning is still absent.** OWASP asks for it and this does not
+   have it. Type verification is not malware detection. `completeUpload` is the
+   one place a file becomes visible, so a scan belongs there — as a queued job
+   that holds the file in `PENDING` until it clears, not inline.
+
+7. **Abuse reports are recorded, not worked.** There is no moderation queue and
+   no notification; `reviewed_at` is a column nothing sets yet. The endpoint and
+   the storage are real, the review process is not.
+
+8. **The API image is 645 MB, and most of it is Prisma.** The client, its query
    engines and the CLI are ~200 MB before anything else. The application itself
    is a 285 KB bundle. Pinning `binaryTargets` to the deployment platform, and
    dropping the CLI in favour of a migration-only image, would take a large bite
@@ -443,6 +466,6 @@ one that has not been thought about.
    so the CLI is kept in the runtime image only because `prisma generate` has to
    run inside the deployed tree.
 
-7. **`/auth/me` is the only place quota is read.** It is recomputed with an
+9. **`/auth/me` is the only place quota is read.** It is recomputed with an
    aggregate on each call. At a few thousand files per user this is fine; beyond
    that it wants a maintained counter on the user row.

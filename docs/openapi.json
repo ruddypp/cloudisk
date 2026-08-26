@@ -72,6 +72,8 @@
                   "SHARE_NOT_FOUND",
                   "EMAIL_ALREADY_REGISTERED",
                   "QUOTA_EXCEEDED",
+                  "METHOD_NOT_ALLOWED",
+                  "NOT_ACCEPTABLE",
                   "PAYLOAD_TOO_LARGE",
                   "UNSUPPORTED_MEDIA_TYPE",
                   "RATE_LIMIT_EXCEEDED",
@@ -94,7 +96,10 @@
                       "type": "string"
                     }
                   },
-                  "required": ["path", "message"],
+                  "required": [
+                    "path",
+                    "message"
+                  ],
                   "additionalProperties": false
                 },
                 "description": "Field-level problems. Present on validation failures."
@@ -104,11 +109,17 @@
                 "description": "Matches the X-Request-Id response header."
               }
             },
-            "required": ["code", "message", "requestId"],
+            "required": [
+              "code",
+              "message",
+              "requestId"
+            ],
             "additionalProperties": false
           }
         },
-        "required": ["error"],
+        "required": [
+          "error"
+        ],
         "additionalProperties": false,
         "description": "Uniform error envelope returned by every non-2xx response.",
         "$schema": "http://json-schema.org/draft-07/schema#"
@@ -133,7 +144,10 @@
             "maxLength": 80
           }
         },
-        "required": ["email", "password"],
+        "required": [
+          "email",
+          "password"
+        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -152,14 +166,22 @@
                 "format": "email"
               },
               "displayName": {
-                "type": ["string", "null"]
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "createdAt": {
                 "type": "string",
                 "format": "date-time"
               }
             },
-            "required": ["id", "email", "displayName", "createdAt"],
+            "required": [
+              "id",
+              "email",
+              "displayName",
+              "createdAt"
+            ],
             "additionalProperties": false
           },
           "accessToken": {
@@ -171,7 +193,11 @@
             "description": "Seconds until the access token expires."
           }
         },
-        "required": ["user", "accessToken", "expiresIn"],
+        "required": [
+          "user",
+          "accessToken",
+          "expiresIn"
+        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -190,7 +216,10 @@
             "maxLength": 128
           }
         },
-        "required": ["email", "password"],
+        "required": [
+          "email",
+          "password"
+        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -209,14 +238,22 @@
                 "format": "email"
               },
               "displayName": {
-                "type": ["string", "null"]
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "createdAt": {
                 "type": "string",
                 "format": "date-time"
               }
             },
-            "required": ["id", "email", "displayName", "createdAt"],
+            "required": [
+              "id",
+              "email",
+              "displayName",
+              "createdAt"
+            ],
             "additionalProperties": false
           },
           "storage": {
@@ -232,11 +269,18 @@
                 "type": "integer"
               }
             },
-            "required": ["usedBytes", "quotaBytes", "fileCount"],
+            "required": [
+              "usedBytes",
+              "quotaBytes",
+              "fileCount"
+            ],
             "additionalProperties": false
           }
         },
-        "required": ["user", "storage"],
+        "required": [
+          "user",
+          "storage"
+        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -296,11 +340,18 @@
           },
           "visibility": {
             "type": "string",
-            "enum": ["PRIVATE", "PUBLIC"],
+            "enum": [
+              "PRIVATE",
+              "PUBLIC"
+            ],
             "default": "PRIVATE"
           }
         },
-        "required": ["filename", "contentType", "size"],
+        "required": [
+          "filename",
+          "contentType",
+          "size"
+        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -327,14 +378,24 @@
               },
               "visibility": {
                 "type": "string",
-                "enum": ["PRIVATE", "PUBLIC"]
+                "enum": [
+                  "PRIVATE",
+                  "PUBLIC"
+                ]
               },
               "status": {
                 "type": "string",
-                "enum": ["PENDING", "READY", "FAILED"]
+                "enum": [
+                  "PENDING",
+                  "READY",
+                  "FAILED"
+                ]
               },
               "checksumSha256": {
-                "type": ["string", "null"]
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "share": {
                 "anyOf": [
@@ -349,7 +410,10 @@
                         "format": "uri"
                       }
                     },
-                    "required": ["token", "url"],
+                    "required": [
+                      "token",
+                      "url"
+                    ],
                     "additionalProperties": false
                   },
                   {
@@ -413,11 +477,21 @@
                 "description": "Enforced by object storage, not by this API."
               }
             },
-            "required": ["method", "url", "fields", "fileFieldName", "expiresAt", "maxSizeBytes"],
+            "required": [
+              "method",
+              "url",
+              "fields",
+              "fileFieldName",
+              "expiresAt",
+              "maxSizeBytes"
+            ],
             "additionalProperties": false
           }
         },
-        "required": ["file", "upload"],
+        "required": [
+          "file",
+          "upload"
+        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -452,14 +526,24 @@
           },
           "visibility": {
             "type": "string",
-            "enum": ["PRIVATE", "PUBLIC"]
+            "enum": [
+              "PRIVATE",
+              "PUBLIC"
+            ]
           },
           "status": {
             "type": "string",
-            "enum": ["PENDING", "READY", "FAILED"]
+            "enum": [
+              "PENDING",
+              "READY",
+              "FAILED"
+            ]
           },
           "checksumSha256": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "share": {
             "anyOf": [
@@ -474,7 +558,10 @@
                     "format": "uri"
                   }
                 },
-                "required": ["token", "url"],
+                "required": [
+                  "token",
+                  "url"
+                ],
                 "additionalProperties": false
               },
               {
@@ -532,14 +619,24 @@
                 },
                 "visibility": {
                   "type": "string",
-                  "enum": ["PRIVATE", "PUBLIC"]
+                  "enum": [
+                    "PRIVATE",
+                    "PUBLIC"
+                  ]
                 },
                 "status": {
                   "type": "string",
-                  "enum": ["PENDING", "READY", "FAILED"]
+                  "enum": [
+                    "PENDING",
+                    "READY",
+                    "FAILED"
+                  ]
                 },
                 "checksumSha256": {
-                  "type": ["string", "null"]
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "share": {
                   "anyOf": [
@@ -554,7 +651,10 @@
                           "format": "uri"
                         }
                       },
-                      "required": ["token", "url"],
+                      "required": [
+                        "token",
+                        "url"
+                      ],
                       "additionalProperties": false
                     },
                     {
@@ -591,17 +691,26 @@
             "type": "object",
             "properties": {
               "nextCursor": {
-                "type": ["string", "null"]
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "hasNextPage": {
                 "type": "boolean"
               }
             },
-            "required": ["nextCursor", "hasNextPage"],
+            "required": [
+              "nextCursor",
+              "hasNextPage"
+            ],
             "additionalProperties": false
           }
         },
-        "required": ["items", "pageInfo"],
+        "required": [
+          "items",
+          "pageInfo"
+        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -615,7 +724,10 @@
           },
           "visibility": {
             "type": "string",
-            "enum": ["PRIVATE", "PUBLIC"]
+            "enum": [
+              "PRIVATE",
+              "PUBLIC"
+            ]
           },
           "rotateShareToken": {
             "type": "boolean"
@@ -640,7 +752,11 @@
             "format": "date-time"
           }
         },
-        "required": ["url", "filename", "expiresAt"],
+        "required": [
+          "url",
+          "filename",
+          "expiresAt"
+        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -661,7 +777,11 @@
             "format": "date-time"
           }
         },
-        "required": ["url", "contentType", "expiresAt"],
+        "required": [
+          "url",
+          "contentType",
+          "expiresAt"
+        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -682,10 +802,82 @@
             "format": "date-time"
           },
           "ownerDisplayName": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
-        "required": ["filename", "contentType", "size", "createdAt", "ownerDisplayName"],
+        "required": [
+          "filename",
+          "contentType",
+          "size",
+          "createdAt",
+          "ownerDisplayName"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "CreateAbuseReport": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "COPYRIGHT",
+              "ILLEGAL",
+              "MALWARE",
+              "PERSONAL_DATA",
+              "OTHER"
+            ]
+          },
+          "details": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "contactEmail": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "not": {}
+                  },
+                  {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  }
+                ]
+              },
+              {
+                "type": "string",
+                "const": ""
+              }
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "AbuseReportAcknowledgement": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "description": "For the reporter to quote. Not a lookup key."
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reference",
+          "receivedAt"
+        ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
       }
@@ -694,7 +886,9 @@
   "paths": {
     "/api/v1/auth/register": {
       "post": {
-        "tags": ["Authentication"],
+        "tags": [
+          "Authentication"
+        ],
         "summary": "Create an account and start a session",
         "security": [],
         "requestBody": {
@@ -717,6 +911,15 @@
                   "$ref": "#/components/schemas/AuthSession"
                 }
               }
+            },
+            "headers": {
+              "Location": {
+                "description": "The resource representing the new account.",
+                "schema": {
+                  "type": "string",
+                  "example": "/api/v1/auth/me"
+                }
+              }
             }
           },
           "400": {
@@ -729,8 +932,38 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "409": {
             "description": "That email address is already registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
             "content": {
               "application/json": {
                 "schema": {
@@ -764,7 +997,9 @@
     },
     "/api/v1/auth/login": {
       "post": {
-        "tags": ["Authentication"],
+        "tags": [
+          "Authentication"
+        ],
         "summary": "Exchange credentials for a session",
         "security": [],
         "requestBody": {
@@ -809,6 +1044,36 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded.",
             "content": {
@@ -834,7 +1099,9 @@
     },
     "/api/v1/auth/refresh": {
       "post": {
-        "tags": ["Authentication"],
+        "tags": [
+          "Authentication"
+        ],
         "summary": "Rotate the refresh token and mint a new access token",
         "description": "Reads the refresh token from its httpOnly cookie. Every call invalidates the token it consumed. Presenting an already-rotated token revokes the entire session family.",
         "security": [],
@@ -869,6 +1136,36 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded.",
             "content": {
@@ -894,7 +1191,9 @@
     },
     "/api/v1/auth/logout": {
       "post": {
-        "tags": ["Authentication"],
+        "tags": [
+          "Authentication"
+        ],
         "summary": "Revoke the current session",
         "security": [],
         "responses": {
@@ -903,6 +1202,36 @@
           },
           "400": {
             "description": "The request failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
             "content": {
               "application/json": {
                 "schema": {
@@ -936,7 +1265,9 @@
     },
     "/api/v1/auth/logout-all": {
       "post": {
-        "tags": ["Authentication"],
+        "tags": [
+          "Authentication"
+        ],
         "summary": "Revoke every session for the current user",
         "responses": {
           "204": {
@@ -954,6 +1285,36 @@
           },
           "401": {
             "description": "Missing, expired, or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
             "content": {
               "application/json": {
                 "schema": {
@@ -987,7 +1348,9 @@
     },
     "/api/v1/auth/me": {
       "get": {
-        "tags": ["Authentication"],
+        "tags": [
+          "Authentication"
+        ],
         "summary": "Current user and storage usage",
         "responses": {
           "200": {
@@ -1012,6 +1375,36 @@
           },
           "401": {
             "description": "Missing, expired, or invalid access token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1045,7 +1438,9 @@
     },
     "/api/v1/files/uploads": {
       "post": {
-        "tags": ["Files"],
+        "tags": [
+          "Files"
+        ],
         "summary": "Reserve a file and obtain a direct-to-storage upload ticket",
         "description": "Step 1 of 3. Checks quota, creates a PENDING file, and returns a presigned POST whose policy caps the upload size at object storage. The bytes never pass through this API.",
         "requestBody": {
@@ -1066,6 +1461,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CreateUploadResponse"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "The file resource that was created.",
+                "schema": {
+                  "type": "string",
+                  "example": "/api/v1/files/{fileId}"
                 }
               }
             }
@@ -1090,8 +1494,38 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The upload would exceed the storage quota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1125,7 +1559,9 @@
     },
     "/api/v1/files/{fileId}/complete": {
       "post": {
-        "tags": ["Files"],
+        "tags": [
+          "Files"
+        ],
         "summary": "Confirm an upload after the bytes have been written",
         "description": "Step 3 of 3. Verifies the object exists, measures its real size, and checks its magic bytes against the declared content type. A mismatch fails the upload and deletes the object.",
         "parameters": [
@@ -1191,6 +1627,26 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "415": {
             "description": "Stored bytes do not match the declared content type.",
             "content": {
@@ -1226,7 +1682,9 @@
     },
     "/api/v1/files": {
       "get": {
-        "tags": ["Files"],
+        "tags": [
+          "Files"
+        ],
         "summary": "List the caller's files",
         "description": "Cursor paginated. Pass `pageInfo.nextCursor` back as `cursor`.",
         "parameters": [
@@ -1266,7 +1724,10 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["PRIVATE", "PUBLIC"]
+              "enum": [
+                "PRIVATE",
+                "PUBLIC"
+              ]
             }
           },
           {
@@ -1275,7 +1736,11 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["createdAt", "size", "filename"],
+              "enum": [
+                "createdAt",
+                "size",
+                "filename"
+              ],
               "default": "createdAt"
             }
           },
@@ -1285,7 +1750,10 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["asc", "desc"],
+              "enum": [
+                "asc",
+                "desc"
+              ],
               "default": "desc"
             }
           }
@@ -1321,6 +1789,36 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded.",
             "content": {
@@ -1346,7 +1844,9 @@
     },
     "/api/v1/files/{fileId}": {
       "get": {
-        "tags": ["Files"],
+        "tags": [
+          "Files"
+        ],
         "summary": "Retrieve one file",
         "parameters": [
           {
@@ -1400,6 +1900,36 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded.",
             "content": {
@@ -1423,7 +1953,9 @@
         }
       },
       "patch": {
-        "tags": ["Files"],
+        "tags": [
+          "Files"
+        ],
         "summary": "Rename a file or change its visibility",
         "description": "Switching to PRIVATE destroys the share token, so every link previously handed out stops working. `rotateShareToken` reissues a token while staying public.",
         "parameters": [
@@ -1489,6 +2021,36 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded.",
             "content": {
@@ -1512,7 +2074,9 @@
         }
       },
       "delete": {
-        "tags": ["Files"],
+        "tags": [
+          "Files"
+        ],
         "summary": "Delete a file",
         "description": "Soft delete: the file leaves the API immediately and its stored object is removed by the maintenance worker.",
         "parameters": [
@@ -1560,6 +2124,36 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded.",
             "content": {
@@ -1585,7 +2179,9 @@
     },
     "/api/v1/files/{fileId}/download": {
       "get": {
-        "tags": ["Files"],
+        "tags": [
+          "Files"
+        ],
         "summary": "Download a file the caller owns",
         "description": "Redirects to a short-lived storage URL that serves the object as an attachment. The API authorises; storage transfers.",
         "parameters": [
@@ -1641,6 +2237,36 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded.",
             "content": {
@@ -1666,7 +2292,9 @@
     },
     "/api/v1/files/{fileId}/download-url": {
       "get": {
-        "tags": ["Files"],
+        "tags": [
+          "Files"
+        ],
         "summary": "Get a signed download URL as JSON",
         "description": "The same authorisation and the same signed URL as the redirect above, returned in a body. A browser cannot attach an Authorization header to a navigation, so a single-page client fetches the URL with its token and then navigates to it.",
         "parameters": [
@@ -1721,6 +2349,36 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded.",
             "content": {
@@ -1746,7 +2404,9 @@
     },
     "/api/v1/files/{fileId}/preview-url": {
       "get": {
-        "tags": ["Files"],
+        "tags": [
+          "Files"
+        ],
         "summary": "Get a URL that renders this file as an image",
         "description": "Raster images only — jpeg, png, gif, webp, avif, bmp. Everything else answers 415. This is the single exception to the rule that stored files are served only as attachments, and it is narrow on purpose: the decision is made on the content type the server established by reading the bytes, SVG is excluded because it can carry script, and the URL is meant for an <img> tag, which decodes to pixels and never executes a response.",
         "parameters": [
@@ -1801,6 +2461,26 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "415": {
             "description": "This file type cannot be previewed.",
             "content": {
@@ -1834,9 +2514,11 @@
         }
       }
     },
-    "/api/v1/share/{token}": {
+    "/api/v1/shares/{token}": {
       "get": {
-        "tags": ["Sharing"],
+        "tags": [
+          "Sharing"
+        ],
         "summary": "Metadata for a publicly shared file",
         "description": "No authentication. Never discloses the file id or the owner’s email.",
         "security": [],
@@ -1884,6 +2566,36 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded.",
             "content": {
@@ -1907,9 +2619,117 @@
         }
       }
     },
-    "/api/v1/share/{token}/preview": {
+    "/api/v1/shares/{token}/reports": {
+      "post": {
+        "tags": [
+          "Sharing"
+        ],
+        "summary": "Report a shared file as illegal, infringing, or abusive",
+        "description": "The OWASP File Upload Cheat Sheet asks that a service hosting user files let people report illegal content and let copyright owners report abuse. No authentication: whoever holds the link is exactly who needs this. Answers identically whether or not the token resolves, so it cannot be used to test tokens.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The reason, and optionally details and a contact address",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAbuseReport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The report was recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AbuseReportAcknowledgement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shares/{token}/preview": {
       "get": {
-        "tags": ["Sharing"],
+        "tags": [
+          "Sharing"
+        ],
         "summary": "Render a shared image",
         "description": "Redirects to a short-lived inline URL. A redirect rather than JSON because it is consumed directly by an <img src> on a server-rendered page. Raster images only; anything else is 404.",
         "security": [],
@@ -1958,6 +2778,36 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded.",
             "content": {
@@ -1981,9 +2831,11 @@
         }
       }
     },
-    "/api/v1/share/{token}/download": {
+    "/api/v1/shares/{token}/download": {
       "get": {
-        "tags": ["Sharing"],
+        "tags": [
+          "Sharing"
+        ],
         "summary": "Download a publicly shared file",
         "security": [],
         "parameters": [
@@ -2031,6 +2883,36 @@
               }
             }
           },
+          "405": {
+            "description": "The path exists but does not support this method. See the Allow header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "The Accept header does not admit application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A request body was sent as something other than application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded.",
             "content": {
@@ -2056,7 +2938,9 @@
     },
     "/healthz": {
       "get": {
-        "tags": ["Operations"],
+        "tags": [
+          "Operations"
+        ],
         "summary": "Liveness probe",
         "security": [],
         "responses": {
@@ -2068,7 +2952,9 @@
     },
     "/readyz": {
       "get": {
-        "tags": ["Operations"],
+        "tags": [
+          "Operations"
+        ],
         "summary": "Readiness probe",
         "description": "Verifies the database and the storage bucket are reachable.",
         "security": [],
