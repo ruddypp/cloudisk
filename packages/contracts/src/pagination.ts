@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './constants.js';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './constants';
 
 /**
  * Cursor pagination rather than offset pagination.

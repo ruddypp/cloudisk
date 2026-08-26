@@ -17,5 +17,6 @@
   },
   "devDependencies": {
     "typescript": "^5.7.3"
-  }
+  },
+  "description": "Validation schemas and API types shared by the API and the web client."
 }
