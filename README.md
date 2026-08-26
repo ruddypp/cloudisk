@@ -43,7 +43,7 @@ Optional:
 
 ```bash
 pnpm --filter @sfs/api db:seed   # demo@example.com / demo-password-123
-pnpm test                        # 216 tests against a real Postgres
+pnpm test                        # 247 tests (216 API, 31 web)
 pnpm build                       # production build of both apps
 ```
 
@@ -355,7 +355,9 @@ cookie, and the example JWT secret.
 ## Tests
 
 ```bash
-pnpm test              # 216 tests
+pnpm test              # 247 tests: 216 API, 31 web
+pnpm test:api          # API only
+pnpm test:web          # web only
 pnpm --filter @sfs/api test:coverage
 ```
 
@@ -363,6 +365,11 @@ Integration tests run against a real Postgres — the suite creates and migrates
 its own `sfs_test` database, inheriting host and port from your `.env` so it
 works whatever ports you chose. Storage is the in-memory provider, so no
 credentials or containers are needed for the object store.
+
+The web tests cover the two pieces of client logic that are genuinely intricate
+and invisible on screen: the API client's token handling, and the upload state
+machine. They are deliberately not component tests — a layout is verified in a
+browser, whereas a refresh storm that logs someone out is not.
 
 What the tests are actually for:
 
@@ -385,6 +392,10 @@ What the tests are actually for:
   lists.
 - **The HTTP contract is asserted against the guide's own tables** — a `201`
   without a `Location`, or a `404` where `405` belongs, fails a test.
+- **Concurrent refreshes are asserted to collapse into one.** Two at once would
+  present a rotated token twice, which the API correctly reads as theft — so the
+  app would log itself out. That is a bug you cannot see until it happens to a
+  real person.
 
 One implementation bug was found this way and fixed: the maintenance worker used
 to mark a file purged even when deleting its object had failed, which would have

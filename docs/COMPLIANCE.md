@@ -108,6 +108,18 @@ All of it is covered by `apps/api/tests/unit/filename-validation.test.ts`.
 | Distributed tracing / correlation headers                    | `X-Request-Id` is accepted inbound, generated when absent, echoed on the response, attached to every log line, and returned in every error body.                                                                                                                                                                                                                                                                                                                                              |
 | OpenAPI                                                      | `docs/openapi.json`, served at `/api/v1/docs`, generated from the same Zod schemas the server validates with.                                                                                                                                                                                                                                                                                                                                                                                 |
 
+### Audited against the brief
+
+A pass over the assignment text found five gaps, all since closed:
+
+| Gap                                                                                 | Criterion it touched                        |
+| ----------------------------------------------------------------------------------- | ------------------------------------------- |
+| The API could rename a file; the UI offered no way to                               | "organize them in their personal dashboard" |
+| Sorting existed only in the list view, so switching to the grid silently removed it | Frontend UX                                 |
+| List rows responded to a click but not to a keyboard                                | Frontend UX / accessibility                 |
+| An expired session showed as a file-loading error and left the person stranded      | Error handling and edge cases               |
+| The whole frontend had no tests                                                     | Engineering practices                       |
+
 ### Two deliberate deviations
 
 **`POST /files/{id}/complete` uses a verb.** The guide prefers nouns and then
