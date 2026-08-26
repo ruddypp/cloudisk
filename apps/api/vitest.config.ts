@@ -7,9 +7,16 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     setupFiles: ['tests/helpers/setup-env.ts'],
     globalSetup: ['tests/helpers/global-setup.ts'],
-    // Integration tests share one Postgres database, so they must not race.
+    /**
+     * Integration tests share one Postgres database, so test files must not run
+     * against it at the same time.
+     *
+     * Vitest 4 removed `poolOptions`; `fileParallelism` is the top-level
+     * replacement and says the intent directly rather than through a worker
+     * count.
+     */
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 60_000,
     coverage: {

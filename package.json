@@ -32,6 +32,11 @@
       "prisma",
       "sharp",
       "unrs-resolver"
-    ]
+    ],
+    "overrides": {
+      "vite": "^7.1.14",
+      "esbuild": "^0.25.10",
+      "deepmerge-ts": "^8.0.0"
+    }
   }
 }

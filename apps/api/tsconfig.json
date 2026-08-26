@@ -2,8 +2,14 @@
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023"],
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
+    /*
+      The API is bundled by tsup before it runs, so bundler resolution is the
+      honest description of how its imports are resolved — and it is what lets
+      `@sfs/contracts` ship extensionless TypeScript that Next, tsup and tsx can
+      all consume without bundler-specific configuration.
+    */
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "rootDir": ".",
     "outDir": "dist",
     "strict": true,

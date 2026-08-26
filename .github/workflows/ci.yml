@@ -44,6 +44,12 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # "Ensure that any libraries used are securely configured and kept up to
+      # date" — OWASP File Upload Cheat Sheet. A known-vulnerable dependency is
+      # a finding, not a warning to scroll past.
+      - name: Audit dependencies
+        run: pnpm audit --audit-level moderate
+
       - name: Prepare API environment
         working-directory: apps/api
         run: |

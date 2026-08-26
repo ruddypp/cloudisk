@@ -19,21 +19,6 @@ const config: NextConfig = {
    */
   outputFileTracingRoot: path.join(import.meta.dirname, '../..'),
 
-  webpack(config) {
-    /**
-     * `@sfs/contracts` is written for Node's ESM resolver, where a relative
-     * import must name the emitted file: `./files.js`, even from `files.ts`.
-     * Webpack does not apply that mapping on its own, so it is taught here
-     * rather than by weakening the shared package's module settings — the API
-     * runs on Node and genuinely needs them.
-     */
-    config.resolve.extensionAlias = {
-      ...config.resolve.extensionAlias,
-      '.js': ['.ts', '.tsx', '.js'],
-    };
-    return config;
-  },
-
   async headers() {
     return [
       {
