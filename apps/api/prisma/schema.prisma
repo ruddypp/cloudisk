@@ -87,6 +87,45 @@ enum FileStatus {
   @@map("file_status")
 }
 
+/// A report that a publicly shared file is illegal, abusive, or infringing.
+///
+/// The OWASP File Upload Cheat Sheet asks that a service hosting user files
+/// give people a way to report content and copyright owners a way to report
+/// abuse. Reports are anonymous by design — the person filing one is, by
+/// definition, not a user of this account — so nothing links a report to an
+/// identity beyond what the reporter volunteers.
+model AbuseReport {
+  id String @id @default(uuid()) @db.Uuid
+
+  fileId String @map("file_id") @db.Uuid
+  file   File   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  reason  AbuseReason
+  details String?     @db.VarChar(2000)
+  /// Optional, so a copyright owner can be contacted about their claim.
+  contactEmail String? @map("contact_email") @db.VarChar(254)
+
+  /// Kept only to rate-limit and to spot coordinated reporting.
+  ipAddress String? @map("ip_address") @db.VarChar(45)
+
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([fileId])
+  @@index([reviewedAt, createdAt])
+  @@map("abuse_reports")
+}
+
+enum AbuseReason {
+  COPYRIGHT
+  ILLEGAL
+  MALWARE
+  PERSONAL_DATA
+  OTHER
+
+  @@map("abuse_reason")
+}
+
 model File {
   id String @id @default(uuid()) @db.Uuid
 
@@ -130,6 +169,8 @@ model File {
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  abuseReports AbuseReport[]
 
   // One composite index per sort option the dashboard offers. Each is ordered
   // `(owner, sortColumn)` so the keyset predicate and the ORDER BY are served by

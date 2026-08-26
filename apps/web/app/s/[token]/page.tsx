@@ -6,6 +6,7 @@ import { API_BASE_URL, serverApiBaseUrl } from '@/lib/config';
 import { formatBytes, formatContentType, formatDate } from '@/lib/format';
 import { DownloadIcon, fileGlyphFor } from '@/components/icons';
 import { Wordmark } from '@/components/wordmark';
+import { ReportFile } from '@/components/report-file';
 
 /**
  * What a recipient of a share link sees.
@@ -30,7 +31,7 @@ export const metadata: Metadata = {
 };
 
 async function fetchSharedFile(token: string): Promise<PublicFileResource | null> {
-  const response = await fetch(`${serverApiBaseUrl()}/api/v1/share/${token}`, {
+  const response = await fetch(`${serverApiBaseUrl()}/api/v1/shares/${token}`, {
     // The owner can revoke at any moment, so this is never cached.
     cache: 'no-store',
   });
@@ -77,7 +78,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
               */
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={`${API_BASE_URL}/api/v1/share/${token}/preview`}
+                src={`${API_BASE_URL}/api/v1/shares/${token}/preview`}
                 alt={file.filename}
                 className="size-full object-contain"
               />
@@ -107,7 +108,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
               500 MB download does not depend on this page staying open.
             */}
             <a
-              href={`${API_BASE_URL}/api/v1/share/${token}/download`}
+              href={`${API_BASE_URL}/api/v1/shares/${token}/download`}
               className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-control bg-honey px-5 text-sm font-semibold text-honey-ink transition-[filter] hover:brightness-[0.96]"
             >
               <DownloadIcon className="size-4" />
@@ -117,6 +118,10 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
             <p className="mt-3 text-[12px] text-faint">
               This link works until the person who shared it turns it off.
             </p>
+
+            <div className="mt-5 border-t border-line pt-4">
+              <ReportFile token={token} />
+            </div>
           </div>
         </article>
       </main>

@@ -62,6 +62,24 @@ export const uploadRateLimit = build({
   limit: 60,
 });
 
+/**
+ * Downloads.
+ *
+ * The OWASP cheat sheet asks for request limits on the download service as well
+ * as the upload one: responses are far larger than the requests that ask for
+ * them, which makes an unbounded download endpoint an amplifier.
+ */
+export const downloadRateLimit = build({
+  windowMs: 60_000,
+  limit: 120,
+});
+
+/** Filing a report costs a write, and nobody needs to file them in bulk. */
+export const abuseReportRateLimit = build({
+  windowMs: 60 * 60_000,
+  limit: 10,
+});
+
 /** Share links are public, so their endpoints are the ones exposed to the world. */
 export const publicShareRateLimit = build({
   windowMs: 60_000,
