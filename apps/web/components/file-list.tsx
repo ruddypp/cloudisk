@@ -77,6 +77,9 @@ export function FileList({
         {files.map((file) => (
           <tr
             key={file.id}
+            // Convenience for a pointer. The filename below is the real control:
+            // a row is not focusable, so a click handler here alone would put
+            // this whole view out of reach of a keyboard.
             onClick={() => onSelect(file)}
             className={cx(
               'tile-in cursor-pointer border-b border-line last:border-b-0',
@@ -94,7 +97,13 @@ export function FileList({
                 <div className="min-w-0">
                   <button
                     type="button"
-                    className="block max-w-full truncate text-left text-[13px] font-semibold text-ink"
+                    onClick={(event) => {
+                      // The row handles this too; stop it running twice.
+                      event.stopPropagation();
+                      onSelect(file);
+                    }}
+                    aria-pressed={file.id === selectedId}
+                    className="block max-w-full truncate rounded-control text-left text-[13px] font-semibold text-ink"
                     title={file.filename}
                   >
                     {file.filename}

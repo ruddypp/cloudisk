@@ -29,6 +29,16 @@ import { Button, ErrorNote, Spinner, cx } from '@/components/ui/primitives';
 
 type ViewMode = 'grid' | 'list';
 
+/** The orderings worth offering, each with the direction that makes it useful. */
+const SORT_CHOICES = [
+  { value: 'createdAt:desc', label: 'Newest first' },
+  { value: 'createdAt:asc', label: 'Oldest first' },
+  { value: 'filename:asc', label: 'Name A–Z' },
+  { value: 'filename:desc', label: 'Name Z–A' },
+  { value: 'size:desc', label: 'Largest first' },
+  { value: 'size:asc', label: 'Smallest first' },
+] as const;
+
 const FILTERS = [
   { value: 'ALL', label: 'All files' },
   { value: 'PRIVATE', label: 'Private' },
@@ -226,25 +236,57 @@ export default function DashboardPage() {
                   {activeFilter?.label ?? 'All files'}
                 </h1>
 
-                <div
-                  className="flex items-center gap-0.5"
-                  role="group"
-                  aria-label="Change how files are shown"
-                >
-                  <ViewToggle
-                    label="Grid view"
-                    active={view === 'grid'}
-                    onClick={() => setView('grid')}
+                <div className="flex items-center gap-2">
+                  {/*
+                    Sorting used to live only in the list view's column headers,
+                    which meant switching to the grid silently took the ability
+                    away. It belongs to the collection, not to one way of drawing
+                    it, so it sits here and the column headers stay as a second
+                    way to reach the same state.
+                  */}
+                  <label htmlFor="file-sort" className="sr-only">
+                    Sort files
+                  </label>
+                  <select
+                    id="file-sort"
+                    value={`${files.query.sortBy}:${files.query.sortOrder}`}
+                    onChange={(event) => {
+                      const [sortBy, sortOrder] = event.target.value.split(':');
+                      files.setQuery((current) => ({
+                        ...current,
+                        sortBy: (sortBy ?? 'createdAt') as FileSortField,
+                        sortOrder: sortOrder === 'asc' ? 'asc' : 'desc',
+                      }));
+                    }}
+                    className="h-9 rounded-control border border-line bg-surface px-2 text-[13px] text-muted transition-colors hover:text-ink"
                   >
-                    <GridIcon className="size-4" />
-                  </ViewToggle>
-                  <ViewToggle
-                    label="List view"
-                    active={view === 'list'}
-                    onClick={() => setView('list')}
+                    {SORT_CHOICES.map((choice) => (
+                      <option key={choice.value} value={choice.value}>
+                        {choice.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div
+                    className="flex items-center gap-0.5"
+                    role="group"
+                    aria-label="Change how files are shown"
                   >
-                    <ListIcon className="size-4" />
-                  </ViewToggle>
+                    <ViewToggle
+                      label="Grid view"
+                      active={view === 'grid'}
+                      onClick={() => setView('grid')}
+                    >
+                      <GridIcon className="size-4" />
+                    </ViewToggle>
+                    <ViewToggle
+                      label="List view"
+                      active={view === 'list'}
+                      onClick={() => setView('list')}
+                    >
+                      <ListIcon className="size-4" />
+                    </ViewToggle>
+                  </div>
                 </div>
               </div>
 
