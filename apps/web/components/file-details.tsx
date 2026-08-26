@@ -1,11 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DownloadUrlResponse, FileResource, UpdateFileRequest } from '@sfs/contracts';
-import { apiRequest } from '@/lib/api-client';
+import { ApiError, apiRequest } from '@/lib/api-client';
 import { formatBytes, formatContentType, formatDateTime } from '@/lib/format';
 import { usePreview } from '@/lib/use-preview';
-import { fileGlyphFor, CloseIcon, DownloadIcon, LinkIcon, TrashIcon } from '@/components/icons';
+import {
+  fileGlyphFor,
+  CloseIcon,
+  DownloadIcon,
+  LinkIcon,
+  PencilIcon,
+  TrashIcon,
+} from '@/components/icons';
 import { Button, ErrorNote, cx } from '@/components/ui/primitives';
 
 /**
@@ -73,16 +80,14 @@ export function FileDetails({ file, onUpdate, onDelete, onClose }: FileDetailsPr
         'lg:static lg:z-0 lg:max-h-none lg:rounded-panel lg:border lg:shadow-none',
       )}
     >
-      <header className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
-        <p className="min-w-0 truncate text-sm font-semibold text-ink" title={file.filename}>
-          {file.filename}
-        </p>
+      <header className="flex items-start justify-between gap-2 border-b border-line px-4 py-3">
+        <FileName file={file} onUpdate={onUpdate} />
 
         <button
           type="button"
           onClick={onClose}
           aria-label="Close details"
-          className="-mr-1 rounded-control p-1.5 text-muted transition-colors hover:bg-sunken hover:text-ink"
+          className="-mr-1 shrink-0 rounded-control p-1.5 text-muted transition-colors hover:bg-sunken hover:text-ink"
         >
           <CloseIcon className="size-4" />
         </button>
@@ -177,6 +182,136 @@ export function FileDetails({ file, onUpdate, onDelete, onClose }: FileDetailsPr
         )}
       </footer>
     </aside>
+  );
+}
+
+/**
+ * The filename, and the one thing a person can change about it.
+ *
+ * Renaming is the most ordinary act of organising, so it lives on the name
+ * itself rather than behind a menu. The server refuses a rename that would
+ * change the file's apparent type — `report.pdf` cannot become `report.png` —
+ * and that refusal is shown here, next to the field, in the server's own words.
+ */
+function FileName({
+  file,
+  onUpdate,
+}: {
+  file: FileResource;
+  onUpdate: (file: FileResource, patch: UpdateFileRequest) => Promise<FileResource>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // A different file was selected while this one was being renamed.
+  useEffect(() => {
+    setEditing(false);
+    setProblem(null);
+  }, [file.id]);
+
+  useEffect(() => {
+    if (!editing) return;
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus();
+    // Select the stem, not the extension: the extension is the part that may
+    // not change, so pre-selecting it would invite exactly the edit the server
+    // is going to refuse.
+    const dot = input.value.lastIndexOf('.');
+    input.setSelectionRange(0, dot > 0 ? dot : input.value.length);
+  }, [editing]);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const next = new FormData(event.currentTarget).get('filename');
+    const filename = typeof next === 'string' ? next.trim() : '';
+
+    if (filename === '' || filename === file.filename) {
+      setEditing(false);
+      setProblem(null);
+      return;
+    }
+
+    setSaving(true);
+    setProblem(null);
+    try {
+      await onUpdate(file, { filename });
+      setEditing(false);
+    } catch (error) {
+      setProblem(
+        error instanceof ApiError
+          ? (error.fieldError('filename') ?? error.message)
+          : 'Could not rename this file.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!editing) {
+    return (
+      <div className="flex min-w-0 items-center gap-1.5">
+        <p className="min-w-0 truncate text-sm font-semibold text-ink" title={file.filename}>
+          {file.filename}
+        </p>
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          aria-label={`Rename ${file.filename}`}
+          className="shrink-0 rounded-control p-1 text-faint transition-colors hover:bg-sunken hover:text-ink"
+        >
+          <PencilIcon className="size-3.5" />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="min-w-0 flex-1">
+      <label htmlFor="rename-input" className="sr-only">
+        Filename
+      </label>
+      <input
+        ref={inputRef}
+        id="rename-input"
+        name="filename"
+        defaultValue={file.filename}
+        maxLength={255}
+        disabled={saving}
+        aria-invalid={problem ? true : undefined}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            setEditing(false);
+            setProblem(null);
+          }
+        }}
+        className={cx(
+          'h-8 w-full rounded-control border bg-surface px-2 text-sm font-semibold text-ink',
+          problem ? 'border-alert' : 'border-line-strong focus:border-ink',
+        )}
+      />
+
+      {problem ? <p className="mt-1 text-[12px] text-alert">{problem}</p> : null}
+
+      <div className="mt-1.5 flex gap-1.5">
+        <Button type="submit" size="sm" loading={saving}>
+          Save
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setEditing(false);
+            setProblem(null);
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
 

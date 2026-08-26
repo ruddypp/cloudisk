@@ -82,6 +82,15 @@ export function LinkIcon({ className }: GlyphProps) {
   );
 }
 
+export function PencilIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3Z" />
+      <path d="M14.5 6.5 17.5 9.5" />
+    </Glyph>
+  );
+}
+
 export function GridIcon({ className }: GlyphProps) {
   return (
     <Glyph className={className}>
