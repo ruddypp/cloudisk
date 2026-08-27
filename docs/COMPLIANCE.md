@@ -108,6 +108,73 @@ All of it is covered by `apps/api/tests/unit/filename-validation.test.ts`.
 | Distributed tracing / correlation headers                    | `X-Request-Id` is accepted inbound, generated when absent, echoed on the response, attached to every log line, and returned in every error body.                                                                                                                                                                                                                                                                                                                                              |
 | OpenAPI                                                      | `docs/openapi.json`, served at `/api/v1/docs`, generated from the same Zod schemas the server validates with.                                                                                                                                                                                                                                                                                                                                                                                 |
 
+---
+
+## Which test proves which requirement
+
+The suite is 275 tests: 244 against the API with a real Postgres, 31 against the
+web client. This maps them onto the assignment sentence by sentence, so a claim
+can be checked rather than taken.
+
+### The brief's core requirements
+
+| Requirement                                                                 | Proved by                                                                                                                                   |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| "authenticated users can upload…"                                           | `files.test.ts > the upload lifecycle` — reserve, transfer, verify; and every file route rejected without a token                           |
+| "…register"                                                                 | `auth.test.ts > POST /auth/register` — creation, duplicate email, case-insensitive duplicates, the hash never returned                      |
+| "…log in"                                                                   | `auth.test.ts > POST /auth/login` — including that a wrong password and an unknown account answer identically                               |
+| "…manage"                                                                   | `files.test.ts > renaming and deleting`, `http-semantics.test.ts > renaming cannot change what a file claims to be`                         |
+| "organize them in their personal dashboard"                                 | `files.test.ts > listing, search and pagination` — paging walked to exhaustion under a non-default sort, case-insensitive search, filtering |
+| "control whether each file is public or private"                            | `share.test.ts > publishing a file`, `> revoking a share link`                                                                              |
+| "public files accessible via a shareable link"                              | `share.test.ts > anonymous access to a shared file` — no authentication, and nothing disclosed beyond what the download needs               |
+| "private files only accessible to their owner through proper authorization" | `files.test.ts > authorization` — a second user's token against every file route, each answering 404                                        |
+| **"at least 100 MB"**                                                       | `large-upload.test.ts` — a 104,857,600-byte object through the whole lifecycle, its quota accounting, its listing, and its share link       |
+| "appropriate validation"                                                    | `filename-validation.test.ts` (39), `validation.test.ts` (24), `content-inspector.test.ts` (8)                                              |
+| "upload progress"                                                           | `upload-manager.test.ts > the three phases of an upload` — progress reported as a percentage of the whole file                              |
+| "error handling"                                                            | `upload-manager.test.ts > when something goes wrong`, `api-client.test.ts > turning a failure into something a person can read`             |
+
+### The OWASP File Upload Cheat Sheet
+
+| Principle                                     | Proved by                                                                                                                                                   |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Allowed-extension list                        | `filename-validation.test.ts > the extension allowlist` — including that a file with no extension is refused                                                |
+| Double extension (`shell.php.jpg`)            | `> extension bypasses named by OWASP` — every segment checked, not only the last                                                                            |
+| Null-byte truncation                          | same group                                                                                                                                                  |
+| Don't trust `Content-Type`                    | `content-inspector.test.ts` — a ZIP declared as an image, an image declared as text, binary smuggled as text                                                |
+| Application-generated filename                | `files.test.ts > derives a storage key that contains none of the user-supplied name`                                                                        |
+| Filename length and characters                | `> names that are hostile to a filesystem or a shell` — leading period, leading hyphen, trailing period, device names, reserved filenames                   |
+| File size limit                               | `> signs the upload policy for exactly the size that was reserved`, `> rejects an object larger than the configured maximum`                                |
+| Only authorised users may upload              | `files.test.ts > requires authentication on every file route`                                                                                               |
+| Public retrieval through a handler, not a key | `share.test.ts > discloses nothing about the owner or the file beyond what is needed`                                                                       |
+| Upload **and download** request limits        | `rate-limits.test.ts` — the limiter is switched on for that file and asserted to engage                                                                     |
+| Report illegal or infringing content          | `share.test.ts > reporting a shared file`                                                                                                                   |
+| Stored active content cannot execute          | `content-disposition.test.ts` — attachment always, header injection neutralised; `files.test.ts > image previews` holds the inline exception to raster only |
+
+### Microsoft's REST API design guide
+
+| Guidance                                     | Proved by                                                                                                      |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| POST → 201 with `Location`                   | `http-semantics.test.ts > 201 responses point at what they created` — and that the URI it returns is fetchable |
+| 415 for an unsupported media type            | `> 415 Unsupported Media Type`                                                                                 |
+| 406 when `Accept` cannot be satisfied        | `> 406 Not Acceptable` — including that redirect routes are exempt                                             |
+| 405 with `Allow`                             | `> 405 Method Not Allowed` — and that a path which genuinely does not exist still answers 404                  |
+| DELETE → 204 / 404                           | `files.test.ts > renaming and deleting`                                                                        |
+| Pagination with a default and an upper limit | `files.test.ts > rejects a page size beyond the maximum`, `> walks every file exactly once across pages`       |
+| Filtering and sorting                        | `> searches filenames case-insensitively`, `> sorts by filename in both directions`                            |
+| HATEOAS                                      | `http-semantics.test.ts > resources carry links to what can be done next` — links vary with state, and resolve |
+| Correlation header                           | `operations.test.ts > echoes a caller-supplied request id`, and refuses one unsafe to echo                     |
+
+### What has no test, and why
+
+| Not tested                      | Reason                                                                                                                                                                                                                                                                |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The S3 provider against real S3 | The suite runs against the in-memory provider. Its behaviour was checked by hand against MinIO — a 150 MB upload, an `EntityTooLarge` rejection, a signed download — and the production composition was run end to end. Automating it would need a container per run. |
+| TLS, and a cross-domain cookie  | Needs real domains and certificates.                                                                                                                                                                                                                                  |
+| Antivirus scanning              | Not implemented; recorded as a gap rather than covered.                                                                                                                                                                                                               |
+| Rendering of any component      | Deliberate. A layout is checked in a browser; what is tested is the logic no screenshot can show.                                                                                                                                                                     |
+
+---
+
 ### Audited against the brief
 
 A pass over the assignment text found five gaps, all since closed:

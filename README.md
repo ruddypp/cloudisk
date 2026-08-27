@@ -43,7 +43,7 @@ Optional:
 
 ```bash
 pnpm --filter @sfs/api db:seed   # demo@example.com / demo-password-123
-pnpm test                        # 247 tests (216 API, 31 web)
+pnpm test                        # 275 tests (244 API, 31 web)
 pnpm build                       # production build of both apps
 ```
 
@@ -355,7 +355,7 @@ cookie, and the example JWT secret.
 ## Tests
 
 ```bash
-pnpm test              # 247 tests: 216 API, 31 web
+pnpm test              # 275 tests: 244 API, 31 web
 pnpm test:api          # API only
 pnpm test:web          # web only
 pnpm --filter @sfs/api test:coverage
@@ -392,10 +392,18 @@ What the tests are actually for:
   lists.
 - **The HTTP contract is asserted against the guide's own tables** — a `201`
   without a `Location`, or a `404` where `405` belongs, fails a test.
+- **The 100 MB requirement has its own test**, not just a manual check: a
+  104,857,600-byte object through reserve, verify, quota accounting, listing and
+  a share link. A suite built only on small fixtures says nothing about a
+  truncation or a size column that overflows.
 - **Concurrent refreshes are asserted to collapse into one.** Two at once would
   present a rotated token twice, which the API correctly reads as theft — so the
   app would log itself out. That is a bug you cannot see until it happens to a
   real person.
+
+Which test proves which requirement is mapped sentence by sentence in
+[docs/COMPLIANCE.md](docs/COMPLIANCE.md), along with what is deliberately not
+tested.
 
 One implementation bug was found this way and fixed: the maintenance worker used
 to mark a file purged even when deleting its object had failed, which would have
