@@ -24,11 +24,15 @@ services:
         condition: service_healthy
 
   # Runs once, to completion, before the API starts.
+  #
+  # The same image as the API, with a different command. Running `migrate
+  # deploy` on application start would look convenient and be wrong at more than
+  # one replica: they would race to apply the same migration.
   migrate:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
-      target: migrate
+    command: ['./node_modules/.bin/prisma', 'migrate', 'deploy']
     depends_on:
       postgres:
         condition: service_healthy

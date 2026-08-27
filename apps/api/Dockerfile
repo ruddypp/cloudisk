@@ -31,17 +31,6 @@ RUN pnpm --filter @sfs/api --prod deploy --legacy /out \
  && ./node_modules/.bin/prisma generate \
  && rm -rf src tests *.config.ts tsconfig.json eslint.config.js Dockerfile
 
-# ---- migrations -----------------------------------------------------------
-# A separate image, run once per release rather than by every replica.
-#
-# Running `migrate deploy` on application start looks convenient and is wrong at
-# more than one instance: replicas race to apply the same migration. Splitting
-# it also keeps the Prisma CLI and its toolchain — roughly 145 MB — out of the
-# image that actually serves traffic.
-FROM build AS migrate
-WORKDIR /app/apps/api
-CMD ["pnpm", "exec", "prisma", "migrate", "deploy"]
-
 # ---- runtime --------------------------------------------------------------
 FROM base AS runtime
 ENV NODE_ENV=production
@@ -57,4 +46,10 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 
 # The process installs its own SIGTERM handler to drain in-flight requests, so
 # it must receive the signal directly rather than through a shell.
+#
+# Migrations run from this same image with a different command:
+#   ./node_modules/.bin/prisma migrate deploy
+# A dedicated migration image built from the build stage carried the entire
+# workspace — three gigabytes to run one command — and this image already has
+# the CLI and the schema it needs.
 CMD ["node", "dist/server.js"]
