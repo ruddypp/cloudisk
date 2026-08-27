@@ -1,10 +1,18 @@
 # Local development infrastructure.
+#
 # Everything the application needs to run is defined here — a reviewer only
 # needs Docker to get a working environment (`docker compose up -d`).
+#
+# Services are deliberately not given fixed container names. A fixed name is
+# global to the Docker daemon, which makes it impossible to bring a second
+# stack up alongside this one — including the production composition, which
+# extends these very services. Reach them by service name instead:
+#
+#   docker compose logs -f postgres
+#   docker compose exec postgres psql -U sfs -d sfs
 services:
   postgres:
     image: postgres:18-alpine
-    container_name: sfs-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: sfs
@@ -27,7 +35,6 @@ services:
   # AWS SDK, so switching to Amazon S3 is a matter of changing env vars only.
   minio:
     image: minio/minio:RELEASE.2025-04-22T22-12-26Z
-    container_name: sfs-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -50,7 +57,6 @@ services:
   # One-shot job: creates the bucket and keeps it fully private.
   minio-init:
     image: minio/mc:RELEASE.2025-04-16T18-13-26Z
-    container_name: sfs-minio-init
     depends_on:
       minio:
         condition: service_healthy
