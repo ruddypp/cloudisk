@@ -192,9 +192,12 @@ describe('upload rejection', () => {
       contentType: 'text/plain',
       size: 100,
     });
-    storage.forcePutObject(
+    // Reported rather than allocated: the API reads the size from storage, so a
+    // reported one exercises the same branch without a 128 MiB buffer.
+    storage.forceStoreOversized(
       storageKeyOf(ticket),
-      Buffer.alloc(11 * 1024 * 1024, 0x41),
+      200 * 1024 * 1024,
+      TEXT_BYTES,
       'text/plain',
     );
 

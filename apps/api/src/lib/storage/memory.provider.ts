@@ -11,6 +11,15 @@ import type {
 interface MemoryObject {
   body: Buffer;
   contentType: string;
+  /**
+   * Size to report, when it differs from the bytes actually held.
+   *
+   * Lets a test assert what the API does with an object larger than its limit
+   * without allocating one. The API only ever reads the size from `statObject`
+   * and the first few kilobytes for inspection, so a reported size is exactly
+   * as real to it as a held one.
+   */
+  reportedSize?: number;
 }
 
 interface IssuedTicket {
@@ -76,12 +85,17 @@ export class InMemoryStorageProvider implements StorageProvider {
     this.objects.set(key, { body, contentType });
   }
 
+  /** Stores a small prefix while reporting a much larger object. */
+  forceStoreOversized(key: string, reportedSize: number, prefix: Buffer, contentType: string): void {
+    this.objects.set(key, { body: prefix, contentType, reportedSize });
+  }
+
   statObject(key: string): Promise<StoredObject | null> {
     const object = this.objects.get(key);
     if (!object) return Promise.resolve(null);
     return Promise.resolve({
       key,
-      sizeBytes: object.body.byteLength,
+      sizeBytes: object.reportedSize ?? object.body.byteLength,
       contentType: object.contentType,
       etag: `"${object.body.byteLength.toString(16)}"`,
     });

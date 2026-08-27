@@ -63,8 +63,15 @@ export function applyTestEnv(): void {
   process.env['S3_ACCESS_KEY_ID'] = 'test-access-key';
   process.env['S3_SECRET_ACCESS_KEY'] = 'test-secret-key';
   process.env['S3_FORCE_PATH_STYLE'] = 'true';
-  process.env['MAX_FILE_SIZE_BYTES'] = '10485760'; // 10 MiB keeps fixtures small
-  process.env['DEFAULT_USER_QUOTA_BYTES'] = '20971520'; // 20 MiB, so quota is reachable
+  /**
+   * Above the 100 MB the brief requires, so the suite can prove that size end
+   * to end. Ordinary fixtures stay tiny; only the one test that exists to check
+   * the requirement allocates anything large.
+   */
+  process.env['MAX_FILE_SIZE_BYTES'] = '134217728'; // 128 MiB
+  // Small enough that the quota tests can reach it with modest files. The test
+  // that uploads 100 MB raises the limit on its own user.
+  process.env['DEFAULT_USER_QUOTA_BYTES'] = '20971520'; // 20 MiB
   process.env['UPLOAD_TICKET_TTL_SECONDS'] = '900';
   process.env['DOWNLOAD_URL_TTL_SECONDS'] = '60';
   process.env['ENABLE_MAINTENANCE_WORKER'] = 'false';
