@@ -403,7 +403,18 @@ leaked the object permanently.
 
 ---
 
-## Deploying to real S3
+## Deploying
+
+Step by step in **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**, including the two
+things that actually break a deployment of this architecture: the bucket needs
+CORS or uploads alone will fail, and signatures must name the host the browser
+will use rather than the one the API uses.
+
+One constraint worth knowing before choosing a provider: uploads use a presigned
+POST, so storage must implement S3's `POST Object`. Amazon S3 and MinIO do;
+**Cloudflare R2 does not**, and its compatibility page confirms it.
+
+### Moving from MinIO to real S3
 
 Nothing in the code changes. The API talks to MinIO through the AWS SDK, so
 moving to Amazon S3 is environment only:
@@ -425,7 +436,10 @@ Also set for production: `NODE_ENV=production`, `COOKIE_SECURE=true`, a real
 `JWT_ACCESS_SECRET` (`openssl rand -base64 48`), and `COOKIE_SAME_SITE=none` if
 the API and the web app are on unrelated domains.
 
-`docker-compose.prod.yml` builds and runs both apps from their `Dockerfile`s.
+`docker-compose.prod.yml` builds and runs both apps from their `Dockerfile`s,
+with migrations as a separate one-shot service. It runs alongside the
+development stack on its own ports, which is how the deployment guide was
+checked.
 
 ---
 
