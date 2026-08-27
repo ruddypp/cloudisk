@@ -16,9 +16,15 @@ function build(options: Partial<Options>) {
   return rateLimit({
     standardHeaders: 'draft-7',
     legacyHeaders: false,
-    // Limiters would make the suite flaky and slow without testing anything the
-    // library does not already test.
-    skip: () => isTest,
+    /**
+     * Off during tests, because a limiter shared across a whole suite makes
+     * unrelated cases fail depending on what ran before them.
+     *
+     * One test file turns it back on to prove the limits genuinely engage. The
+     * check is a function, so it is read per request rather than at import, and
+     * that file can flip it for its own duration.
+     */
+    skip: () => isTest && process.env['SFS_EXERCISE_RATE_LIMITS'] !== 'true',
     handler: (req: Request, res: Response) => {
       const body: ApiErrorBody = {
         error: {
@@ -44,16 +50,25 @@ export const globalRateLimit = build({
  * attacker cannot lock every user out by spraying a shared address, and one
  * account cannot be brute-forced from a rotating pool of addresses.
  */
+/**
+ * Keys a credential attempt by address *and* by the account it named.
+ *
+ * Exported so the rule can be asserted directly: by address alone, one attacker
+ * could lock every user out from a shared address; by account alone, a rotating
+ * pool of addresses could grind one account down.
+ */
+export function credentialAttemptKey(req: Request): string {
+  const body: unknown = req.body;
+  const submitted =
+    typeof body === 'object' && body !== null ? (body as { email?: unknown }).email : undefined;
+  const email = typeof submitted === 'string' ? submitted.toLowerCase() : 'anonymous';
+  return `${req.ip ?? 'unknown'}:${email}`;
+}
+
 export const authRateLimit = build({
   windowMs: 15 * 60_000,
   limit: 10,
-  keyGenerator: (req: Request) => {
-    const body: unknown = req.body;
-    const submitted =
-      typeof body === 'object' && body !== null ? (body as { email?: unknown }).email : undefined;
-    const email = typeof submitted === 'string' ? submitted.toLowerCase() : 'anonymous';
-    return `${req.ip ?? 'unknown'}:${email}`;
-  },
+  keyGenerator: credentialAttemptKey,
 });
 
 /** Issuing upload tickets is cheap but reserves quota, so it is bounded too. */
