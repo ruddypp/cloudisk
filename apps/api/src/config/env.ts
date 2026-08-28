@@ -14,6 +14,18 @@ loadDotenv();
 
 const booleanString = z.enum(['true', 'false']).transform((v) => v === 'true');
 
+/**
+ * An optional value that may legitimately be left blank.
+ *
+ * A `.env` file expresses "not set" as an empty string, and `z.string().url()`
+ * refuses that before any transform can turn it into `undefined` — so a
+ * commented-out feature would take the process down at boot with "Invalid url".
+ * Emptiness is normalised first, and only a value that is actually there is
+ * held to a shape.
+ */
+const blankAsUndefined = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+
 const csvOrigins = z
   .string()
   .min(1)
@@ -51,21 +63,10 @@ const envSchema = z
      * needs `none`, which browsers only honour on secure cookies.
      */
     COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
-    COOKIE_DOMAIN: z
-      .string()
-      .optional()
-      .transform((v) => (v && v.length > 0 ? v : undefined)),
+    COOKIE_DOMAIN: blankAsUndefined(z.string().min(1)),
 
-    S3_ENDPOINT: z
-      .string()
-      .url()
-      .optional()
-      .transform((v) => (v && v.length > 0 ? v : undefined)),
-    S3_PUBLIC_ENDPOINT: z
-      .string()
-      .url()
-      .optional()
-      .transform((v) => (v && v.length > 0 ? v : undefined)),
+    S3_ENDPOINT: blankAsUndefined(z.string().url()),
+    S3_PUBLIC_ENDPOINT: blankAsUndefined(z.string().url()),
     S3_REGION: z.string().min(1).default('us-east-1'),
     S3_BUCKET: z.string().min(1),
     S3_ACCESS_KEY_ID: z.string().min(1),
@@ -82,10 +83,52 @@ const envSchema = z
     UPLOAD_TICKET_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
     DOWNLOAD_URL_TTL_SECONDS: z.coerce.number().int().min(10).max(3600).default(60),
 
+    /**
+     * Google sign-in.
+     *
+     * Optional as a group: with no client id the routes are not mounted at all
+     * and the button does not appear, so the product runs exactly as before.
+     * A half-configured client — id without secret — is refused at boot rather
+     * than failing at the moment somebody tries to sign in.
+     */
+    GOOGLE_CLIENT_ID: blankAsUndefined(z.string().min(1)),
+    GOOGLE_CLIENT_SECRET: blankAsUndefined(z.string().min(1)),
+    /** Must match a redirect URI registered in the Google Cloud console. */
+    GOOGLE_REDIRECT_URI: blankAsUndefined(z.string().url()),
+
+    /**
+     * Resend credentials. Optional outside production, where their absence
+     * selects the console transport and verification codes are logged instead
+     * of sent — which is what lets the project run with nothing to sign up for.
+     */
+    RESEND_API_KEY: blankAsUndefined(z.string().min(1)),
+    /** Must be an address on a domain verified with the provider. */
+    MAIL_FROM: z.string().min(3).default('Cloudisk <onboarding@resend.dev>'),
+
+    /**
+     * How long a deleted file stays recoverable.
+     *
+     * Delete has always been a soft delete here; this is what makes that
+     * visible to the person who did it. The maintenance worker only removes
+     * objects once this has elapsed, so "delete" means "recoverable until"
+     * rather than "gone, and the sweep decides when".
+     */
+    TRASH_RETENTION_DAYS: z.coerce.number().int().min(0).max(365).default(30),
+
     ENABLE_MAINTENANCE_WORKER: booleanString.default('true'),
     MAINTENANCE_INTERVAL_SECONDS: z.coerce.number().int().min(30).default(300),
   })
   .superRefine((env, ctx) => {
+    const googleParts = [env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET, env.GOOGLE_REDIRECT_URI];
+    if (googleParts.some(Boolean) && !googleParts.every(Boolean)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['GOOGLE_CLIENT_ID'],
+        message:
+          'Google sign-in needs GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI together, or none of them',
+      });
+    }
+
     if (env.NODE_ENV === 'production') {
       if (env.COOKIE_SAME_SITE === 'none' && !env.COOKIE_SECURE) {
         ctx.addIssue({
@@ -106,6 +149,14 @@ const envSchema = z
           code: z.ZodIssueCode.custom,
           path: ['CORS_ORIGINS'],
           message: 'Plaintext HTTP origins are not permitted in production',
+        });
+      }
+      if (!env.RESEND_API_KEY) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['RESEND_API_KEY'],
+          message:
+            'RESEND_API_KEY is required in production; without it verification codes are only logged',
         });
       }
       if (/replace-me/i.test(env.JWT_ACCESS_SECRET)) {
