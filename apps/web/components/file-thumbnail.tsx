@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { previewKindOf } from '@sfs/contracts';
 import { usePreview } from '@/lib/use-preview';
 import { fileGlyphFor } from '@/components/icons';
 import { cx } from '@/components/ui/primitives';
@@ -32,7 +33,13 @@ export function FileThumbnail({
   size = 'tile',
   className,
 }: FileThumbnailProps) {
-  const preview = usePreview(fileId, contentType);
+  /*
+    Only images. Videos and PDFs can be shown inline in the viewer, but a
+    thumbnail is an <img>, and pointing one at a PDF produces a broken picture
+    rather than a first page.
+  */
+  const isImage = previewKindOf(contentType) === 'image';
+  const preview = usePreview(fileId, isImage ? contentType : 'application/octet-stream');
   const [failed, setFailed] = useState(false);
   const Glyph = fileGlyphFor(contentType);
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { isPreviewableMimeType, type PreviewUrlResponse } from '@sfs/contracts';
+import { previewKindOf, type PreviewUrlResponse } from '@sfs/contracts';
 import { apiRequest } from './api-client';
 
 /**
@@ -66,8 +66,19 @@ export type PreviewState =
   | { status: 'ready'; url: string }
   | { status: 'unavailable' };
 
+/**
+ * Kinds the storage service serves inline, and which therefore have a URL.
+ *
+ * Text is not one of them: it is read through the API and put into an element
+ * as text, never handed to the browser as a document.
+ */
+function hasInlineUrl(contentType: string): boolean {
+  const kind = previewKindOf(contentType);
+  return kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'pdf';
+}
+
 export function usePreview(fileId: string, contentType: string): PreviewState {
-  const previewable = isPreviewableMimeType(contentType);
+  const previewable = hasInlineUrl(contentType);
   const [state, setState] = useState<PreviewState>(() => {
     if (!previewable) return { status: 'unsupported' };
     const hit = cached(fileId);
