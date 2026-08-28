@@ -13,11 +13,13 @@
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
+    "mail:check": "tsx scripts/mail-check.ts",
+    "storage:cors": "tsx scripts/storage-cors.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src tests --max-warnings 0",
+    "lint": "eslint src tests scripts --max-warnings 0",
     "openapi:write": "tsx src/openapi/write.ts"
   },
   "dependencies": {
