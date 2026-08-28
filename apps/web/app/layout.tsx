@@ -30,8 +30,8 @@ const plexMono = IBM_Plex_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: 'Vault — your files, shared on your terms',
-    template: '%s — Vault',
+    default: 'Cloudisk — your files, shared on your terms',
+    template: '%s — Cloudisk',
   },
   description:
     'Store files privately, share the ones you choose with a link, and revoke that link whenever you want.',

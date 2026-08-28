@@ -13,7 +13,7 @@ import { cx } from '@/lib/cx';
 // Re-exported so a component file has one import for the whole toolkit.
 export { cx };
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'destructive';
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   // Honey means "this is the thing you came here to do". Exactly one button on
@@ -22,6 +22,9 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   secondary: 'bg-surface text-ink border border-line-strong hover:bg-sunken',
   ghost: 'text-muted hover:bg-sunken hover:text-ink',
   danger: 'text-alert hover:bg-alert-wash',
+  // Filled red, for the button that actually destroys something once a dialog
+  // has asked. `danger` above is the quieter one that opens that question.
+  destructive: 'bg-alert text-surface hover:brightness-110 active:brightness-95',
 };
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {

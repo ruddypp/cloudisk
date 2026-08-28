@@ -82,6 +82,40 @@ export function LinkIcon({ className }: GlyphProps) {
   );
 }
 
+export function FolderIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2.5h7.5A1.5 1.5 0 0 1 20 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5V7Z" />
+    </Glyph>
+  );
+}
+
+export function NewFolderIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2.5h7.5A1.5 1.5 0 0 1 20 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5V7Z" />
+      <path d="M12 11.5v5M9.5 14h5" />
+    </Glyph>
+  );
+}
+
+export function ChevronRightIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />
+    </Glyph>
+  );
+}
+
+export function MoveIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2.5h7.5A1.5 1.5 0 0 1 20 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5V7Z" />
+      <path d="M12 16.5v-5m0 0-2 2m2-2 2 2" />
+    </Glyph>
+  );
+}
+
 export function PencilIcon({ className }: GlyphProps) {
   return (
     <Glyph className={className}>
@@ -215,4 +249,110 @@ export function fileGlyphFor(contentType: string): (props: GlyphProps) => React.
   if (contentType.startsWith('text/') || /json|xml/.test(contentType)) return TextFileIcon;
 
   return GenericFileIcon;
+}
+
+export function PlusIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M12 5v14M5 12h14" />
+    </Glyph>
+  );
+}
+
+export function ChevronDownIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="m6 9 6 6 6-6" />
+    </Glyph>
+  );
+}
+
+export function UploadFolderIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2.5h7A1.5 1.5 0 0 1 19 10v7.5A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5z" />
+      <path d="M11 16v-4.5M11 11.5 9.2 13.3M11 11.5l1.8 1.8" />
+    </Glyph>
+  );
+}
+
+export function UserIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <circle cx="12" cy="8.5" r="3.5" />
+      <path d="M5.5 19.5a6.5 6.5 0 0 1 13 0" />
+    </Glyph>
+  );
+}
+
+export function SettingsIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3.5v2M12 18.5v2M20.5 12h-2M5.5 12h-2M18 6l-1.4 1.4M7.4 16.6 6 18M18 18l-1.4-1.4M7.4 7.4 6 6" />
+    </Glyph>
+  );
+}
+
+export function SignOutIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M15 8.5V6.5A1.5 1.5 0 0 0 13.5 5h-7A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19h7a1.5 1.5 0 0 0 1.5-1.5v-2" />
+      <path d="M11 12h9M20 12l-2.5-2.5M20 12l-2.5 2.5" />
+    </Glyph>
+  );
+}
+
+export function ShieldIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M12 3.5 5.5 6v5.5c0 4 2.7 7.4 6.5 9 3.8-1.6 6.5-5 6.5-9V6z" />
+    </Glyph>
+  );
+}
+
+export function MailIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="1.5" />
+      <path d="m4 7 8 5.5L20 7" />
+    </Glyph>
+  );
+}
+
+export function MoreIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className} fill>
+      <circle cx="12" cy="5" r="1.6" />
+      <circle cx="12" cy="12" r="1.6" />
+      <circle cx="12" cy="19" r="1.6" />
+    </Glyph>
+  );
+}
+
+export function TrashBinIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M4 7h16M9.5 7V5.5A1.5 1.5 0 0 1 11 4h2a1.5 1.5 0 0 1 1.5 1.5V7" />
+      <path d="M6 7l.9 11.1A1.5 1.5 0 0 0 8.4 19.5h7.2a1.5 1.5 0 0 0 1.5-1.4L18 7" />
+    </Glyph>
+  );
+}
+
+export function RestoreIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M4 12a8 8 0 1 0 2.5-5.8" />
+      <path d="M4 5v4h4" />
+    </Glyph>
+  );
+}
+
+export function EyeIcon({ className }: GlyphProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </Glyph>
+  );
 }
