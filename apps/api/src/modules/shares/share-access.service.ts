@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { File, Folder, PrismaClient, Share } from '@prisma/client';
 import {
   ERROR_CODES,
-  isPreviewableMimeType,
+  canPreviewInline,
   permissionsFor,
   type AbuseReportAcknowledgement,
   type CreateAbuseReport,
@@ -119,9 +119,10 @@ export class ShareAccessService {
   /**
    * Preview for a shared file.
    *
-   * Same raster-only restriction as the owner's route. A share page shows what
-   * the recipient is about to download, and for an image that is the image
-   * itself rather than a generic glyph.
+   * The same rule as the owner's route, from the same list. It used to be
+   * narrower — images only — which meant a shared video could not be played by
+   * the person it was shared with, while playing perfectly for its owner. A
+   * link that grants less than the feature promises is worse than no link.
    */
   async createPreviewUrl(
     token: string,
@@ -129,7 +130,7 @@ export class ShareAccessService {
   ): Promise<{ url: string; contentType: string }> {
     const file = await this.requireFile(token, fileId);
 
-    if (!isPreviewableMimeType(file.contentType)) {
+    if (!canPreviewInline(file.contentType)) {
       throw new NotFoundError(ERROR_CODES.NOT_FOUND, 'This file has no preview');
     }
 

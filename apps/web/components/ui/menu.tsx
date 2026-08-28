@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { cx } from '@/lib/cx';
 
 /**
@@ -12,6 +13,13 @@ import { cx } from '@/lib/cx';
  * outside closes it, the arrow keys walk the items, and the button that opened
  * it gets focus back when it closes so a keyboard user is not dropped at the
  * top of the page.
+ *
+ * The panel is a portal on `document.body`, placed from the trigger's own
+ * rectangle. Positioning it absolutely inside the trigger's parent is simpler
+ * and was wrong here: a file tile clips its corners with `overflow-hidden`, and
+ * so does the panel the grid sits in, so a tile's menu was sliced off at the
+ * tile's edge — "Download" rendered as "ownload". Nothing in the page's flow
+ * can clip an element that is not in it.
  */
 
 interface MenuProps {
@@ -35,6 +43,52 @@ export function Menu({ trigger, children, align = 'start', className }: MenuProp
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+
+  // Portals need a document, and the server render has none.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
+  /*
+    Measured after the panel exists, because where it fits depends on how big
+    it is. It is invisible until this runs, so it never appears in the corner
+    for a frame before jumping into place.
+  */
+  useLayoutEffect(() => {
+    if (!open) {
+      setPosition(null);
+      return;
+    }
+
+    function place() {
+      const trigger = triggerRef.current?.getBoundingClientRect();
+      const panel = panelRef.current?.getBoundingClientRect();
+      if (!trigger || !panel) return;
+
+      const margin = 8;
+      const left =
+        align === 'end' ? trigger.right - panel.width : trigger.left;
+      // Below the trigger, unless the space below cannot hold it and the space
+      // above can — the choice every menu makes near the bottom of a window.
+      const belowFits = trigger.bottom + margin + panel.height <= window.innerHeight;
+      const top = belowFits ? trigger.bottom + margin : trigger.top - margin - panel.height;
+
+      setPosition({
+        left: Math.max(margin, Math.min(left, window.innerWidth - panel.width - margin)),
+        top: Math.max(margin, top),
+      });
+    }
+
+    place();
+
+    // The rectangle it was placed against moves when the page does.
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [open, align]);
 
   const close = useCallback(
     (returnFocus = true) => {
@@ -96,24 +150,28 @@ export function Menu({ trigger, children, align = 'start', className }: MenuProp
         'aria-controls': panelId,
       })}
 
-      {open ? (
-        <div
-          id={panelId}
-          ref={panelRef}
-          role="menu"
-          onKeyDown={onPanelKeyDown}
-          // Choosing an item closes the menu. Caught here rather than wired
-          // into every item, so a new item cannot forget to do it.
-          onClick={() => close()}
-          className={cx(
-            'absolute z-40 mt-2 min-w-56 overflow-hidden rounded-panel border border-line bg-surface py-1.5',
-            'shadow-[0_16px_40px_-16px_rgb(23_22_15/0.32)] tile-in',
-            align === 'end' ? 'right-0' : 'left-0',
-          )}
-        >
-          {children}
-        </div>
-      ) : null}
+      {open && mounted
+        ? createPortal(
+            <div
+              id={panelId}
+              ref={panelRef}
+              role="menu"
+              onKeyDown={onPanelKeyDown}
+              // Choosing an item closes the menu. Caught here rather than wired
+              // into every item, so a new item cannot forget to do it.
+              onClick={() => close()}
+              style={{ top: position?.top ?? 0, left: position?.left ?? 0 }}
+              className={cx(
+                'fixed z-50 min-w-56 overflow-hidden rounded-panel border border-line bg-surface py-1.5',
+                'shadow-[0_16px_40px_-16px_rgb(23_22_15/0.32)]',
+                position ? 'tile-in' : 'invisible',
+              )}
+            >
+              {children}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

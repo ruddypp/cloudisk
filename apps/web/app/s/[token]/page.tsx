@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { isPreviewableMimeType, shareTokenSchema, type SharedView } from '@sfs/contracts';
+import { previewKindOf, shareTokenSchema, type SharedView } from '@sfs/contracts';
 import { API_BASE_URL, serverApiBaseUrl } from '@/lib/config';
 import { formatBytes, formatContentType, formatDate } from '@/lib/format';
 import { DownloadIcon, fileGlyphFor } from '@/components/icons';
@@ -89,7 +89,9 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
   /* c8 ignore next -- a FILE view always carries its file */
   const file = view.file!;
   const Glyph = fileGlyphFor(file.contentType);
-  const hasPreview = isPreviewableMimeType(file.contentType);
+  const kind = previewKindOf(file.contentType);
+  const previewUrl = `${API_BASE_URL}/api/v1/shares/${token}/preview`;
+  const hasPreview = kind === 'image' || kind === 'video' || kind === 'audio';
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -106,20 +108,33 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
               hasPreview ? 'bg-sunken' : 'bg-surface'
             }`}
           >
-            {hasPreview ? (
-              /*
-                A plain <img> pointed at the API, which redirects to a
-                short-lived storage URL. No script has to run for the picture to
-                appear, and an <img> only ever decodes to pixels — which is what
-                makes serving this one inline safe when every other file on the
-                service is download-only.
-              */
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={`${API_BASE_URL}/api/v1/shares/${token}/preview`}
-                alt={file.filename}
-                className="size-full object-contain"
+            {/*
+              Each media kind gets the element that plays it. All three point at
+              the API, which redirects to a short-lived storage URL, and each
+              decodes to media and nothing else — which is what makes serving
+              these inline safe when every other file here is download-only.
+
+              A video used to be forced into the <img> below, on the assumption
+              that "previewable" meant "an image". It rendered as a broken
+              picture in the one place the recipient had no other way to watch
+              it.
+            */}
+            {kind === 'video' ? (
+              <video
+                src={previewUrl}
+                controls
+                playsInline
+                preload="metadata"
+                className="size-full bg-ink object-contain"
               />
+            ) : kind === 'audio' ? (
+              <div className="flex w-full flex-col items-center gap-4 px-5">
+                <Glyph className="size-12 text-faint" />
+                <audio src={previewUrl} controls preload="metadata" className="w-full" />
+              </div>
+            ) : kind === 'image' ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={previewUrl} alt={file.filename} className="size-full object-contain" />
             ) : (
               <Glyph className="size-14 text-faint" />
             )}

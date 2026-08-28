@@ -10,8 +10,8 @@ export const emailSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .min(3)
-  .max(254) // RFC 5321 maximum path length
+  .min(3, 'Enter your email address')
+  .max(254, 'That email address is too long') // RFC 5321 maximum path length
   .email('Must be a valid email address');
 
 /**
@@ -103,7 +103,15 @@ export const loginRequestSchema = z.object({
   email: emailSchema,
   // Deliberately not `passwordSchema`: tightening rules later must not lock
   // existing users out of their own accounts.
-  password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+  //
+  // The message is written out because this one is read by a person. Zod's
+  // default — "String must contain at least 1 character(s)" — was appearing
+  // under the password field of the sign-in form, which is the first thing a
+  // new visitor sees go wrong.
+  password: z
+    .string()
+    .min(1, 'Enter your password')
+    .max(PASSWORD_MAX_LENGTH, `Password must be at most ${PASSWORD_MAX_LENGTH} characters`),
 });
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 

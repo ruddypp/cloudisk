@@ -187,6 +187,27 @@ export function previewKindOf(contentType: string): PreviewKind {
   return 'none';
 }
 
+/**
+ * The kinds a browser may be handed directly, as opposed to made to download.
+ *
+ * A browser decodes an image, a video and an audio track into media and
+ * nothing else; a PDF goes to its own sandboxed viewer, pointed at the storage
+ * origin rather than ours, so a PDF that does execute script finds no session
+ * of ours there. Text is deliberately absent: it is read as text and put into
+ * an element, never served as a document, because a file whose bytes are HTML
+ * must not be handed to a browser to interpret.
+ *
+ * It lives here because two routes answer this question — the owner's preview
+ * and a share link's — and they disagreed. A shared video was refused a
+ * preview while the same video played for its owner, so a demo of the feature
+ * showed a broken picture.
+ */
+export const INLINE_PREVIEW_KINDS = ['image', 'video', 'audio', 'pdf'] as const;
+
+export function canPreviewInline(contentType: string): boolean {
+  return (INLINE_PREVIEW_KINDS as readonly PreviewKind[]).includes(previewKindOf(contentType));
+}
+
 export function isEditableMimeType(value: string): value is EditableMimeType {
   return (EDITABLE_MIME_TYPES as readonly string[]).includes(value);
 }

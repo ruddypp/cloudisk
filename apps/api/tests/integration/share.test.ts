@@ -1,7 +1,13 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { client, closeDatabase, resetDatabase } from '../helpers/harness.js';
 import { prisma } from '../../src/lib/prisma.js';
-import { TEXT_BYTES, registerUser, uploadFile, type TestUser } from '../helpers/fixtures.js';
+import {
+  MP4_BYTES,
+  TEXT_BYTES,
+  registerUser,
+  uploadFile,
+  type TestUser,
+} from '../helpers/fixtures.js';
 import type { FileResource } from '@sfs/contracts';
 
 let owner: TestUser;
@@ -258,7 +264,29 @@ describe('previews on a share page', () => {
     expect(response.headers['x-robots-tag']).toBe('noindex, nofollow');
   });
 
-  it('has no preview for a file that is not a raster image', async () => {
+  it('plays a shared video, rather than refusing it as a non-image', async () => {
+    const published = await publish(
+      await uploadFile(owner, {
+        filename: 'demo.mp4',
+        contentType: 'video/mp4',
+        bytes: MP4_BYTES,
+      }),
+    );
+
+    /*
+      The recipient of a link has no other way to watch the file. This route
+      once allowed images only, so a shared video answered 404 here while the
+      same video played for its owner — the feature worked everywhere except
+      the place it was shared to.
+    */
+    const response = await client()
+      .get(`/api/v1/shares/${published.share!.token}/preview`)
+      .expect(302);
+
+    expect(response.headers['location']).toContain('memory://previews/');
+  });
+
+  it('has no preview for a file that is not media a browser can decode', async () => {
     const published = await publish(
       await uploadFile(owner, {
         filename: 'notes.txt',

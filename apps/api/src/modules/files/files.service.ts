@@ -5,9 +5,8 @@ import {
   EXTENSIONS_BY_MIME,
   extensionOf,
   isEditableMimeType,
-  previewKindOf,
+  canPreviewInline,
   MAX_EDITABLE_BYTES,
-  type PreviewKind,
   type CompleteUploadRequest,
   type CreateUploadRequest,
   type CreateUploadResponse,
@@ -42,7 +41,6 @@ import { toFileResource } from './files.mapper.js';
  * a row it was not entitled to read.
  */
 /** Preview kinds the storage service may serve inline. Text is not one. */
-const INLINE_PREVIEW_KINDS: PreviewKind[] = ['image', 'video', 'audio', 'pdf'];
 
 /** The trash is a recovery screen, not an archive to page through. */
 const TRASH_PAGE_SIZE = 200;
@@ -441,7 +439,7 @@ export class FilesService {
       into an element as text, never served as a document, because a file whose
       bytes are HTML must never be handed to a browser to interpret.
     */
-    if (!INLINE_PREVIEW_KINDS.includes(previewKindOf(file.contentType))) {
+    if (!canPreviewInline(file.contentType)) {
       throw new UnsupportedMediaTypeError(
         ERROR_CODES.UNSUPPORTED_MEDIA_TYPE,
         'This file type cannot be previewed',

@@ -14,6 +14,18 @@ export const PNG_BYTES = Buffer.from(
 );
 
 export const TEXT_BYTES = Buffer.from('the quick brown fox\n', 'utf8');
+/**
+ * The header of an ISO base media file: a `ftyp` box declaring `isom`. Enough
+ * for the inspector to recognise an MP4, which reads bytes rather than names.
+ */
+export const MP4_BYTES = Buffer.concat([
+  Buffer.from([0, 0, 0, 0x18]),
+  Buffer.from('ftypisom', 'ascii'),
+  Buffer.from([0, 0, 2, 0]),
+  Buffer.from('isomiso2mp41', 'ascii'),
+  Buffer.alloc(64),
+]);
+
 /** A ZIP local-file-header signature, used to impersonate another type. */
 export const ZIP_BYTES = Buffer.concat([Buffer.from('PK\x03\x04', 'binary'), Buffer.alloc(200)]);
 
