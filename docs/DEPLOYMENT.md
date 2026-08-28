@@ -269,13 +269,20 @@ whole pnpm workspace, so the build context has to be the repository root;
 Postgres and the bucket both expose their values as references, so nothing is
 copied by hand:
 
+Postgres exposes its connection string as a reference, so it is never copied
+by hand. The bucket does not: its values live in the service's **Credentials**
+tab and have to be pasted in. A `${{Bucket.ENDPOINT}}` reference resolves to an
+empty string rather than an error, and an empty endpoint fails at runtime as
+`/readyz` reporting `storage: unavailable` with nothing to say why.
+
 ```
 DATABASE_URL           = ${{Postgres.DATABASE_URL}}
-S3_BUCKET              = ${{Bucket.BUCKET}}
-S3_ENDPOINT            = ${{Bucket.ENDPOINT}}
-S3_REGION              = ${{Bucket.REGION}}
-S3_ACCESS_KEY_ID       = ${{Bucket.ACCESS_KEY_ID}}
-S3_SECRET_ACCESS_KEY   = ${{Bucket.SECRET_ACCESS_KEY}}
+
+S3_ENDPOINT            = <Endpoint URL from the bucket's Credentials tab>
+S3_REGION              = <Region — "auto" is normal>
+S3_BUCKET              = <Bucket Name>
+S3_ACCESS_KEY_ID       = <Access Key ID>
+S3_SECRET_ACCESS_KEY   = <Secret Access Key>
 S3_FORCE_PATH_STYLE    = false
 
 NODE_ENV               = production
@@ -305,6 +312,13 @@ Three of those are not obvious and all three break something if guessed:
   applies migrations on start. Keep `numReplicas` at 1 — the maintenance worker
   is single-instance by design, and concurrent migrations are best avoided even
   though Prisma takes a lock. See [Migrations](#migrations-run-as-their-own-step).
+
+Do not set `PORT`. Railway injects its own — `8080` at the time of writing — and
+the app follows it. The Dockerfile's `EXPOSE 4000` is the local default and not
+what runs here, so when the generated domain asks which port to route to, the
+answer is the one in the deploy log's `API listening on ...` line, not 4000.
+Getting this wrong produces `502 Application failed to respond` from a service
+whose own healthcheck is passing.
 
 Then generate a public domain for the API service (**Settings → Networking**),
 and use it as `NEXT_PUBLIC_API_URL` below.

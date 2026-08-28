@@ -8,6 +8,10 @@ Files of at least 100 MB are a requirement, and the way that requirement is met
 shapes most of the design: **uploaded bytes never pass through the API
 process.**
 
+Running at **https://cloudisk.ruddypp.site**, with the API on Railway and the
+web app on Vercel. `GET /readyz` on the API reports whether it can reach both
+Postgres and object storage.
+
 ---
 
 ## Run it
