@@ -17,8 +17,3 @@ pnpm-debug.log*
 
 /data/
 .turbo/
-
-# Written by `next dev` on every run, and re-created if deleted. Tooling
-# instructions for coding agents, not part of the application.
-AGENTS.md
-CLAUDE.md
