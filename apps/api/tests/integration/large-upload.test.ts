@@ -132,7 +132,7 @@ describe('a file of at least 100 MB', () => {
     const metadata = await client()
       .get(`/api/v1/shares/${shared.body.share.token}`)
       .expect(200);
-    expect(metadata.body.size).toBe(bytes.byteLength);
+    expect(metadata.body.file.size).toBe(bytes.byteLength);
 
     await client().get(`/api/v1/shares/${shared.body.share.token}/download`).expect(302);
   });

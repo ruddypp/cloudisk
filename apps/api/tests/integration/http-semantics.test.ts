@@ -33,15 +33,20 @@ describe('201 responses point at what they created', () => {
       });
   });
 
-  it('returns Location for a new account', async () => {
+  it('answers 202 for a registration, because the account is not usable yet', async () => {
     const response = await client()
       .post('/api/v1/auth/register')
-      .send({ email: 'located@example.com', password: 'a-sufficiently-long-1' })
-      .expect(201);
+      .send({ email: 'located@example.com', password: 'A-sufficiently-long-1' })
+      .expect(202);
 
-    // The API exposes no /users collection on purpose, so the created principal
-    // is addressed through the only resource that represents it.
-    expect(response.headers['location']).toBe('/api/v1/auth/me');
+    /*
+      Not 201 and no Location: nothing addressable was created. The account
+      exists as a row, but it holds no session and answers no request until the
+      code sent to it comes back, so pointing a client at a resource it cannot
+      fetch would be a lie told in a header.
+    */
+    expect(response.headers['location']).toBeUndefined();
+    expect(response.body.email).toBe('located@example.com');
   });
 
   it('the Location it returns is fetchable', async () => {

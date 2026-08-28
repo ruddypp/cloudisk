@@ -69,8 +69,21 @@ describe('anonymous access to a shared file', () => {
 
     const response = await client().get(`/api/v1/shares/${published.share!.token}`).expect(200);
 
-    expect(response.body.filename).toBe('holiday.png');
+    // One shape answers both kinds of link, discriminated by `target`.
+    expect(response.body.target).toBe('FILE');
+    expect(response.body.file.filename).toBe('holiday.png');
+    expect(response.body.name).toBe('holiday.png');
     expect(response.body.ownerDisplayName).toBe('Rudy');
+    // A plain public link is read-only, and says so rather than leaving the
+    // client to infer it from the role.
+    expect(response.body.role).toBe('VIEW');
+    expect(response.body.permissions).toEqual({
+      canDownload: true,
+      canUpload: false,
+      canRename: false,
+      canDelete: false,
+      canCreateFolder: false,
+    });
   });
 
   it('discloses nothing about the owner or the file beyond what is needed', async () => {
@@ -78,17 +91,29 @@ describe('anonymous access to a shared file', () => {
     const response = await client().get(`/api/v1/shares/${published.share!.token}`).expect(200);
 
     expect(Object.keys(response.body).sort()).toEqual([
+      'expiresAt',
+      'file',
+      'links',
+      'name',
+      'ownerDisplayName',
+      'permissions',
+      'role',
+      'target',
+    ]);
+    expect(Object.keys(response.body.file).sort()).toEqual([
       'contentType',
       'createdAt',
       'filename',
+      'folderId',
+      'id',
       'links',
-      'ownerDisplayName',
       'size',
+      'updatedAt',
     ]);
+
     const body = JSON.stringify(response.body);
     expect(body).not.toContain(owner.email);
     expect(body).not.toContain(owner.userId);
-    expect(body).not.toContain(published.id);
   });
 
   it('redirects a download to an attachment URL', async () => {

@@ -75,4 +75,24 @@ export function applyTestEnv(): void {
   process.env['UPLOAD_TICKET_TTL_SECONDS'] = '900';
   process.env['DOWNLOAD_URL_TTL_SECONDS'] = '60';
   process.env['ENABLE_MAINTENANCE_WORKER'] = 'false';
+
+  /*
+    Optional integrations are switched off explicitly, not left to whatever the
+    developer's own `.env` happens to hold.
+
+    `resolveTestDatabaseUrl` loads that file to find the database, which means a
+    key pasted in for local work would otherwise leak into the suite: the mail
+    transport would try to send, and the Google routes would mount on one
+    machine and not on another. A test whose result depends on who is running it
+    is not a test.
+
+    Set to empty rather than deleted. `src/config/env.ts` loads the same `.env`
+    when it is imported, and dotenv fills in keys that are absent — so deleting
+    them here would hand them straight back. An empty value is a defined value,
+    which dotenv leaves alone and the environment schema reads as "not set".
+  */
+  process.env['RESEND_API_KEY'] = '';
+  process.env['GOOGLE_CLIENT_ID'] = '';
+  process.env['GOOGLE_CLIENT_SECRET'] = '';
+  process.env['GOOGLE_REDIRECT_URI'] = '';
 }

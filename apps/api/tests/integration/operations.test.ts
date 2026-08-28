@@ -124,4 +124,25 @@ describe('cross-origin access', () => {
     // curl, a server-to-server call, a health probe.
     await client().get('/healthz').expect(200);
   });
+
+  it.each(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])(
+    'answers a %s preflight from the web app',
+    async (method) => {
+      /*
+        Every method the API routes must survive a preflight, and the suite is
+        the only place that gets checked: these tests call the app directly, so
+        a missing method is invisible everywhere except a real browser. PUT was
+        missing when the avatar route was added, and showed up to a person as
+        "could not reach the server".
+      */
+      const response = await client()
+        .options('/api/v1/users/me/avatar')
+        .set('Origin', 'http://localhost:3000')
+        .set('Access-Control-Request-Method', method)
+        .set('Access-Control-Request-Headers', 'content-type,authorization');
+
+      expect(response.status).toBe(204);
+      expect(response.headers['access-control-allow-methods']).toContain(method);
+    },
+  );
 });

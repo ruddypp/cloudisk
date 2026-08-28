@@ -80,15 +80,33 @@ describe('reaping abandoned uploads', () => {
   });
 });
 
+/**
+ * Ages a deletion past the retention window.
+ *
+ * Deleting now puts a file in the trash, and the sweep leaves it alone until it
+ * has been there long enough to be past recovering. Every purge case therefore
+ * has to say how much time it means to have passed, rather than relying on a
+ * sweep that used to remove things the moment they were deleted.
+ */
+async function ageOutOfTrash(fileId: string): Promise<void> {
+  await prisma.file.update({
+    where: { id: fileId },
+    data: { deletedAt: new Date(Date.now() - 400 * 24 * 60 * 60 * 1000) },
+  });
+}
+
 describe('purging deleted files', () => {
   it('removes the stored object after the row is soft-deleted', async () => {
     const file = await uploadFile(owner);
     const key = (await prisma.file.findUniqueOrThrow({ where: { id: file.id } })).storageKey;
 
     await owner.agent.delete(`/api/v1/files/${file.id}`).set(owner.auth).expect(204);
-    // Deletion is instant for the user; the object is still there until a sweep.
+    // Deletion is instant for the user; the object stays until the file has
+    // been in the trash long enough to be past recovering.
     expect(storage.hasObject(key)).toBe(true);
+    expect((await worker.runOnce()).purged).toBe(0);
 
+    await ageOutOfTrash(file.id);
     const result = await worker.runOnce();
 
     expect(result.purged).toBe(1);
@@ -98,6 +116,7 @@ describe('purging deleted files', () => {
   it('does not purge the same file twice', async () => {
     const file = await uploadFile(owner);
     await owner.agent.delete(`/api/v1/files/${file.id}`).set(owner.auth).expect(204);
+    await ageOutOfTrash(file.id);
 
     await worker.runOnce();
     const second = await worker.runOnce();
@@ -108,6 +127,7 @@ describe('purging deleted files', () => {
   it('preserves the reason a file left, rather than overwriting it', async () => {
     const file = await uploadFile(owner);
     await owner.agent.delete(`/api/v1/files/${file.id}`).set(owner.auth).expect(204);
+    await ageOutOfTrash(file.id);
     await worker.runOnce();
 
     const row = await prisma.file.findUniqueOrThrow({ where: { id: file.id } });
@@ -153,6 +173,7 @@ describe('resilience', () => {
     const file = await uploadFile(owner);
     const key = (await prisma.file.findUniqueOrThrow({ where: { id: file.id } })).storageKey;
     await owner.agent.delete(`/api/v1/files/${file.id}`).set(owner.auth).expect(204);
+    await ageOutOfTrash(file.id);
 
     const failing = new MaintenanceWorker(prisma, {
       ...storage,

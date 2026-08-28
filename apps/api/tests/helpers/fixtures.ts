@@ -27,18 +27,37 @@ export interface TestUser {
 
 let userCounter = 0;
 
+/** The default fixture password, which satisfies the current policy. */
+export const TEST_PASSWORD = 'A-sufficiently-long-1';
+
+/**
+ * Registers and verifies, returning a signed-in user.
+ *
+ * Registration alone no longer produces a session: an account has to answer the
+ * code sent to its own address first. Tests read the code out of the response,
+ * which the API returns only when it is running on the console mail transport —
+ * which is exactly what the test environment does.
+ */
 export async function registerUser(
   agent: Agent,
   overrides: Partial<{ email: string; password: string; displayName: string }> = {},
 ): Promise<TestUser> {
   userCounter += 1;
   const email = overrides.email ?? `user${userCounter}@example.com`;
-  const password = overrides.password ?? 'a-sufficiently-long-1';
+  const password = overrides.password ?? TEST_PASSWORD;
 
-  const response = await agent
+  const pending = await agent
     .post('/api/v1/auth/register')
     .send({ email, password, displayName: overrides.displayName ?? `User ${userCounter}` })
-    .expect(201);
+    .expect(202);
+
+  const code = pending.body.devCode as string | undefined;
+  if (!code) throw new Error('Registration did not return a development verification code');
+
+  const response = await agent
+    .post('/api/v1/auth/verify-email')
+    .send({ email, code })
+    .expect(200);
 
   const accessToken = response.body.accessToken as string;
   return {
@@ -52,6 +71,8 @@ export async function registerUser(
 
 export interface UploadOptions {
   filename?: string;
+  /** Where to file it. Omitted leaves it at the top of the tree. */
+  folderId?: string;
   contentType?: string;
   bytes?: Buffer;
   /** Size to declare, when the test needs it to differ from the real bytes. */
@@ -73,6 +94,7 @@ export async function uploadFile(
     contentType,
     size: options.declaredSize ?? bytes.byteLength,
     visibility: options.visibility ?? 'PRIVATE',
+    ...(options.folderId ? { folderId: options.folderId } : {}),
   });
 
   // Stands in for the browser POSTing straight to object storage.
@@ -89,7 +111,13 @@ export async function uploadFile(
 
 export async function requestUploadTicket(
   user: TestUser,
-  input: { filename: string; contentType: string; size: number; visibility?: 'PRIVATE' | 'PUBLIC' },
+  input: {
+    filename: string;
+    contentType: string;
+    size: number;
+    visibility?: 'PRIVATE' | 'PUBLIC';
+    folderId?: string;
+  },
 ): Promise<CreateUploadResponse> {
   const response = await user.agent
     .post('/api/v1/files/uploads')
