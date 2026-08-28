@@ -68,10 +68,17 @@ const SORT_CHOICES = [
 ] as const;
 
 /** The rail's filters, for screens with no rail. */
+/*
+  The rail's destinations, for screens that have no rail. Trash belongs here:
+  the sidebar is the only other way to reach it, and it is hidden below `lg`,
+  so a deleted file was unrecoverable from a phone — the one place where a
+  file is most likely to be deleted by accident.
+*/
 const MOBILE_FILTERS = [
   { value: 'ALL', label: 'My files' },
   { value: 'PRIVATE', label: 'Private' },
   { value: 'PUBLIC', label: 'Shared' },
+  { value: 'TRASH', label: 'Trash' },
 ] as const;
 
 /** How long typing pauses before the list goes and asks the server. */
@@ -587,10 +594,20 @@ export default function DashboardPage() {
                 <FilterChip
                   key={filter.value}
                   label={filter.label}
-                  active={files.query.visibility === filter.value}
-                  onClick={() =>
-                    files.setQuery((current) => ({ ...current, visibility: filter.value }))
+                  active={
+                    railView === 'TRASH'
+                      ? filter.value === 'TRASH'
+                      : filter.value === files.query.visibility
                   }
+                  onClick={() => {
+                    // The same transition the rail makes, so the two controls
+                    // cannot disagree about which view is open.
+                    setRailView(filter.value);
+                    selection.clear();
+                    if (filter.value !== 'TRASH') {
+                      files.setQuery((current) => ({ ...current, visibility: filter.value }));
+                    }
+                  }}
                 />
               ))}
             </div>

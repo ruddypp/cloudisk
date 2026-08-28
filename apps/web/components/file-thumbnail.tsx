@@ -13,6 +13,10 @@ import { cx } from '@/components/ui/primitives';
  * surface — no tinted square, no rounded badge behind it. A boxed glyph reads
  * as a button, and a grid of them stops reading as a set of files.
  *
+ * A tile also names the format under the glyph. Without it every non-image is
+ * the same grey outline, and the only way to tell a spreadsheet from an archive
+ * is to read the end of a filename that the tile has already truncated.
+ *
  * The image is rendered through <img>, never through a background or an iframe.
  * A browser decoding an <img> produces pixels and nothing else, whatever the
  * bytes turn out to be, which is what makes inline delivery safe here at all.
@@ -45,6 +49,15 @@ export function FileThumbnail({
 
   const showImage = preview.status === 'ready' && !failed;
 
+  /*
+    The extension, not the MIME type: `application/vnd.openxmlformats-
+    officedocument.spreadsheetml.sheet` is true and useless, `XLSX` is what the
+    person recognises. Anything long enough to be a word rather than a format
+    is dropped instead of truncated into nonsense.
+  */
+  const extension = filename.includes('.') ? (filename.split('.').pop() ?? '') : '';
+  const label = extension.length > 0 && extension.length <= 4 ? extension.toUpperCase() : '';
+
   // The tinted area exists to hold a picture. When there is no picture there is
   // nothing to hold, and a glyph floating on a grey panel reads as a button in
   // a box rather than as the file it stands for.
@@ -73,15 +86,17 @@ export function FileThumbnail({
           className="size-full object-cover"
         />
       ) : (
-        <Glyph
+        <div
           className={cx(
-            'text-faint',
-            size === 'tile' ? 'size-10' : 'size-5',
-            // A previewable image that has not arrived yet fades its
-            // placeholder, so the tile does not flash between two states.
+            'flex flex-col items-center gap-1.5 text-faint',
             preview.status === 'loading' && 'animate-pulse',
           )}
-        />
+        >
+          <Glyph className={size === 'tile' ? 'size-10' : 'size-5'} />
+          {size === 'tile' && label && preview.status !== 'loading' ? (
+            <span className="text-[11px] font-semibold tracking-wide">{label}</span>
+          ) : null}
+        </div>
       )}
 
       <span className="sr-only">{filename}</span>

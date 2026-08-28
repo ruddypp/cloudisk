@@ -191,11 +191,23 @@ export function SheetFileIcon({ className }: GlyphProps) {
   );
 }
 
+/*
+  A page with a zip pull, not a box with a dashed line down the middle.
+
+  The previous drawing was a rounded rectangle with three short vertical
+  strokes inside it, which at tile size is indistinguishable from an
+  exclamation mark in a box — every archive in the grid read as a file that had
+  failed to upload. The silhouette here is the same folded page the other
+  document glyphs use, so archives sit in the same family, with the pull tab
+  making the difference.
+*/
 export function ArchiveFileIcon({ className }: GlyphProps) {
   return (
     <Glyph className={className}>
-      <rect x="4" y="4" width="16" height="16" rx="2" />
-      <path d="M12 4v4M12 10v2M12 14v2" />
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5" />
+      <path d="M10 7h1.5M10 10h1.5M10 13h1.5" />
+      <rect x="9.5" y="15.5" width="3" height="3.5" rx="1" />
     </Glyph>
   );
 }
