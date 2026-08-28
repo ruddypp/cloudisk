@@ -12,8 +12,9 @@ secure-file-storage/
 ├── apps/
 │   ├── api/                    Express 5 · TypeScript · Prisma · Zod
 │   │   ├── prisma/
-│   │   │   ├── schema.prisma       users, sessions, files
-│   │   │   ├── migrations/         two, both applied by `migrate deploy`
+│   │   │   ├── schema.prisma       users, sessions, verifications, folders,
+│   │   │   │                       files, shares, abuse reports
+│   │   │   ├── migrations/         applied in order by `migrate deploy`
 │   │   │   └── seed.ts             demo account, refuses to run in production
 │   │   ├── src/
 │   │   │   ├── config/env.ts       Zod-validated configuration, fails at boot
@@ -22,13 +23,19 @@ secure-file-storage/
 │   │   │   │   ├── crypto.ts       token generation and hashing
 │   │   │   │   ├── cursor.ts       opaque keyset cursors
 │   │   │   │   ├── logger.ts       pino, with credential redaction
+│   │   │   │   ├── mail/           Mailer + Resend and console transports
 │   │   │   │   ├── prisma.ts       one pooled client per process
-│   │   │   │   └── storage/        StorageProvider + S3 and in-memory impls
+│   │   │   │   └── storage/        StorageProvider, S3, in-memory, and the
+│   │   │   │                       wrapper that turns any failure into 503
 │   │   │   ├── middleware/         request context, validate, errors, limits, auth
 │   │   │   ├── modules/
-│   │   │   │   ├── auth/           passwords, tokens, cookies, sessions
-│   │   │   │   ├── files/          upload lifecycle, listing, sharing state
-│   │   │   │   ├── share/          the anonymous surface, isolated on purpose
+│   │   │   │   ├── auth/           passwords, tokens, cookies, sessions,
+│   │   │   │   │                   email verification, Google sign-in
+│   │   │   │   ├── users/          the account: profile, avatar, password
+│   │   │   │   ├── folders/        the tree, and the rules that keep it one
+│   │   │   │   ├── files/          upload lifecycle, listing, trash, content
+│   │   │   │   ├── shares/         links — `shares.*` for the owner,
+│   │   │   │   │                   `share-access.*` for whoever holds one
 │   │   │   │   └── health/         liveness and readiness
 │   │   │   ├── jobs/maintenance.ts reaper for abandoned uploads and deletions
 │   │   │   ├── openapi/            spec built from the same Zod schemas
@@ -37,8 +44,10 @@ secure-file-storage/
 │   │   └── tests/                  unit + integration, real Postgres
 │   └── web/                    Next.js 15 · React 19 · Tailwind 4
 │       ├── app/                    routes: (auth), dashboard, s/[token]
-│       ├── components/             dropzone, upload tray, file table, share
-│       └── lib/                    api client, auth context, upload manager
+│       ├── components/             grid, list, viewer, menus, dialogs, tray
+│       ├── public/assets/          the brand mark, as SVG
+│       └── lib/                    api client, auth context, upload manager,
+│                                   selection, folders, shares, trash
 ├── packages/contracts/         Zod schemas + types, imported by both apps
 └── docs/                       this file, and the generated OpenAPI document
 ```
@@ -147,6 +156,12 @@ Two ordering rules in the worker matter:
                                           └──────────────────────────────┘
 ```
 
+Google sign-in produces the same pair of tokens by a different route: an
+authorization code exchange with PKCE, whose `state` lives in a short-lived
+httpOnly cookie scoped to the callback path. An account matched that way is
+keyed on Google's subject id rather than on the address, because an address can
+be reassigned and a subject id cannot.
+
 Access tokens are deliberately **not** checked against the database per request.
 That is what lets the API scale horizontally without a shared session store.
 Revocation is handled on the refresh token, which is stateful, so the worst case
@@ -162,14 +177,21 @@ and answers by revoking the family. The app would log itself out.
 ## Storage abstraction
 
 ```
-  FilesService ──┐
-  ShareService ──┼──▶ StorageProvider (interface)
-  Maintenance  ──┘         ├── S3StorageProvider        AWS SDK v3, MinIO or S3
-                           └── InMemoryStorageProvider  the test suite
+  FilesService       ──┐
+  ShareAccessService ──┼──▶ ResilientStorageProvider ──▶ StorageProvider
+  UsersService       ──┤                                  ├── S3StorageProvider
+  Maintenance        ──┘                                  └── InMemoryStorageProvider
 ```
 
-The interface is five methods: issue an upload ticket, stat an object, read a
-prefix, sign a download URL, delete. Business logic never imports the AWS SDK.
+The interface is eight methods: issue an upload ticket, write a small object,
+stat, read a prefix, sign a download URL, sign a preview URL, delete, and a
+health check. Business logic never imports the AWS SDK.
+
+Every provider is wrapped once, at the point it is installed. The wrapper turns
+any failure that is not already a deliberate refusal into a
+`StorageUnavailableError`, so a provider that forgets to translate its own
+errors produces a 503 — "try again" — rather than a 500 — "we are broken". A
+client that cannot tell those two apart retries the wrong things.
 
 The in-memory implementation is not a stub. It enforces the same conditions the
 real presigned policy carries — the size range, the pinned content type, the

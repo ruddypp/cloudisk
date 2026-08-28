@@ -1,29 +1,50 @@
-# Vault — secure file storage
+# Cloudisk — secure file storage
 
-A file storage service where people upload files, keep them private by default,
-and share individual files through a link they can revoke.
+Registered users upload files, keep them private by default, organise them in
+folders, and share what they choose through a link they can revoke. A link can
+be read-only or editable, and the person opening it needs no account.
 
-Built for the Full Stack Engineer assignment. Files of at least 100 MB are a
-requirement, and the way that requirement is met shapes most of the design:
-**uploaded bytes never pass through the API process.**
+Files of at least 100 MB are a requirement, and the way that requirement is met
+shapes most of the design: **uploaded bytes never pass through the API
+process.**
 
 ---
 
 ## Run it
 
-Requires Docker and Node 20+. Nothing else — no AWS account, no cloud
-credentials.
+Prerequisites: **Docker**, **Node 20 or newer**, and **pnpm**. Nothing else —
+no AWS account, no cloud credentials, no API keys.
 
 ```bash
-pnpm install          # or: npm install -g pnpm && pnpm install
-cp apps/api/.env.example  apps/api/.env
-cp apps/web/.env.example  apps/web/.env.local
-pnpm infra:up         # Postgres + MinIO (S3-compatible), bucket created private
-pnpm db:migrate       # apply migrations
+git clone <this repository> cloudisk && cd cloudisk
+
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env.local
+
+pnpm setup            # installs, starts Postgres + MinIO, applies migrations
 pnpm dev              # API on :4000, web on :3000
 ```
 
-Open <http://localhost:3000> and create an account.
+Open <http://localhost:3000> and create an account. Registration emails a
+six-digit code; with no mail provider configured the API prints it to its own
+log **and** returns it in the response, so the sign-up completes without any
+account anywhere. The code screen shows it.
+
+| Service                     | URL                                                                       |
+| --------------------------- | ------------------------------------------------------------------------- |
+| Web app                     | <http://localhost:3000>                                                   |
+| API                         | <http://localhost:4000>                                                   |
+| API reference (OpenAPI 3.1) | <http://localhost:4000/api/v1/docs>                                       |
+| Readiness probe             | <http://localhost:4000/readyz>                                            |
+| MinIO console               | <http://localhost:9001> (`sfs_minio_access_key` / `sfs_minio_secret_key`) |
+
+Optional:
+
+```bash
+pnpm --filter @sfs/api db:seed   # demo@example.com / Demo-password-1
+pnpm test                        # the whole suite
+pnpm build                       # production build of both apps
+```
 
 <details>
 <summary>Port 5432 or 9000 already in use?</summary>
@@ -38,22 +59,6 @@ Change the matching values in `apps/api/.env` (`DATABASE_URL`, `S3_ENDPOINT`,
 `S3_PUBLIC_ENDPOINT`) to the same ports.
 
 </details>
-
-Optional:
-
-```bash
-pnpm --filter @sfs/api db:seed   # demo@example.com / demo-password-123
-pnpm test                        # 275 tests (244 API, 31 web)
-pnpm build                       # production build of both apps
-```
-
-| Service                     | URL                                                                       |
-| --------------------------- | ------------------------------------------------------------------------- |
-| Web app                     | <http://localhost:3000>                                                   |
-| API                         | <http://localhost:4000>                                                   |
-| API reference (OpenAPI 3.1) | <http://localhost:4000/api/v1/docs>                                       |
-| Readiness probe             | <http://localhost:4000/readyz>                                            |
-| MinIO console               | <http://localhost:9001> (`sfs_minio_access_key` / `sfs_minio_secret_key`) |
 
 ---
 
@@ -76,6 +81,26 @@ routes → controller → service → repository → Prisma
 - **Controllers** touch HTTP only. They never contain a rule.
 - **Services** own every business rule and every authorisation decision.
 - **Repositories** own every query, and take `ownerId` as a required argument.
+
+### Why the API is a separate service from the web app
+
+Next.js could have served both halves, and for a smaller product it should.
+Two things here argue against it.
+
+The first is the upload path. A browser posts bytes straight to object storage
+using a policy the API signed; the API has to be reachable by that browser and
+by anything else that holds a token, and it has to answer `Content-Type`
+negotiation, `405`s and `Allow` headers like the HTTP service it is. Putting
+that behind a framework's route handlers makes it one deployment's private
+implementation rather than an interface.
+
+The second is where they run. The web app is static and server-rendered pages
+that belong on a CDN; the API is a long-lived process that holds a database
+pool and runs a maintenance worker on a timer. They scale differently and fail
+differently, and this repository deploys them to different places — Vercel and
+Railway — precisely because of that. `packages/contracts` is what keeps them
+from drifting: one set of Zod schemas, imported by both, so a change to a
+request shape breaks the client's typecheck rather than a user's upload.
 
 ### The upload flow
 
@@ -112,6 +137,22 @@ The API never sees the bytes. It issues permission, then inspects the result.
 Each of these was a real fork in the road, so the reasoning is recorded here and
 again at the place in the code where it applies.
 
+### Object storage rather than the database
+
+Files could live in Postgres as `bytea`, and every private-file problem would
+become a row-level one. They do not, for three reasons that only get worse with
+scale: a 500 MB value has to be materialised in the database process to be read
+or written; backups grow with user content rather than with the schema; and the
+API would have to stream every download itself, which is the thing the upload
+design exists to avoid.
+
+What is kept in Postgres is the metadata that has to be queried and joined —
+owner, folder, size, type, checksum, visibility, shares — with an opaque
+storage key as the only pointer into the object store. Privacy does not depend
+on the bucket being unknown: the bucket is private, every object is reached
+through a URL this API signs for sixty seconds, and the API signs one only
+after it has checked ownership in SQL.
+
 ### Presigned POST, not presigned PUT
 
 A POST policy carries conditions the storage service enforces itself. The one
@@ -133,6 +174,59 @@ rejected payload never sits in the bucket.
 Types with no signature at all — `text/plain`, `text/csv`, JSON — are verified
 differently, by confirming the bytes contain no NUL. It is a weak check by
 design, and it is the reason a binary cannot be smuggled in as text.
+
+### What may be shown inline, and what may not
+
+Opening a file is not one behaviour, it is five, and each carries a different
+risk. `previewKindOf` decides from the type the server established by reading
+the bytes, and every surface asks the same question of the same list:
+
+| Kind | How it is shown | Why that is safe |
+| --- | --- | --- |
+| image | `<img>` pointed at a signed storage URL | A browser decoding an image produces pixels; there is no scripting context in any raster format. SVG is refused at upload. |
+| video, audio | a media element, same URL | Same reasoning: decoded to media, never executed. |
+| PDF | an `<iframe>` on the **storage** origin | The browser's own viewer renders it. A PDF that does run script finds no session, no cookie and no DOM of this app there — the iframe points at a different origin, and carries `sandbox`. |
+| text | fetched as a string, put in an element as text | Never served as a document. A file whose bytes are HTML is *shown*, not interpreted, which is the only safe way to open one. |
+| everything else | download only | Archives and Office documents have no safe inline rendering. |
+
+Text is also the only kind that can be edited in place. Saving rewrites the
+whole object, re-checks the quota, and cannot change the file's type — a `.txt`
+that could be rewritten into something else would undo the
+extension-matches-content rule the upload path enforces.
+
+### Deleting is reversible, for thirty days
+
+Delete has always been a soft delete in this schema; the trash is what makes
+that visible to the person who did it. The maintenance worker leaves an object
+alone until `TRASH_RETENTION_DAYS` has passed, so "restore" is a button that
+can actually restore something rather than a row pointing at bytes that are
+already gone. Emptying one file early dates its row into the past rather than
+deleting the object directly, so there is exactly one code path that removes
+bytes — the one that already survives a storage outage.
+
+Links do not come back with a restored file. Deleting revoked them, and
+restoring returns the file rather than the audience it used to have.
+
+### A link is a capability, not an identity
+
+Sharing is a row — a token, a target, a role — rather than a flag on a file.
+That is what makes "anyone with the link can edit" expressible at all: a
+boolean can only ever mean "readable by the world".
+
+A folder link reaches everything beneath the folder and nothing else. Every
+request through a token re-derives that subtree and checks the id it was given
+against it, so a link to one folder can never address a sibling — and an id
+that belongs to the same owner but sits outside the shared folder is answered
+exactly like an id that never existed. The tests that matter most in
+`shared-folders.test.ts` are the ones that hand a live token a live id and
+expect a 404.
+
+What a link holder can never do, whatever the role: see the owner's email or
+id, reach anything outside the shared item, change the share, create another
+one, or delete the shared folder itself. What an editor *can* do is spend the
+owner's storage — files uploaded through a link belong to the owner and count
+against their quota, which is why revoking is the owner's most important
+control and why the interface says so before the link is copied.
 
 ### 404, never 403
 
@@ -184,6 +278,43 @@ kinds of client:
 | `GET /files/{id}/download-url` | `200` with the URL | browsers — a navigation cannot carry a bearer token |
 
 Both call one service method, so there is one authorisation rule.
+
+### The auth model, in one place
+
+| | |
+| --- | --- |
+| Password hashing | Argon2id, m=19456 KiB, t=2, p=1 |
+| Access token | JWT, HS256 pinned, **15 minutes**, held in memory by the client only |
+| Refresh token | 256-bit random, **30 days**, rotated on every use |
+| Refresh cookie | `httpOnly`, `SameSite=Lax` (`None` when the apps are on separate sites), `Secure` in production, scoped to `/api/v1/auth` |
+| Refresh storage | SHA-256 digest — the token itself is never written down |
+| Reuse of a rotated token | Revokes the entire session family |
+| Email verification | Six digits, 10 minutes, five attempts, 60-second resend cooldown |
+
+The access token is deliberately not persisted anywhere on the client: it dies
+with the tab. The refresh token is deliberately out of reach of any script on
+the page, so a single XSS cannot walk away with a 30-day session.
+
+### Account linking for Google sign-in
+
+An account is matched **by Google's subject id first, and by email address
+second**. The order is the policy: an address can be released and reassigned by
+its provider, and matching on one alone would eventually hand somebody an
+account that used to belong to a stranger. The subject id never changes.
+
+When an address does match an existing local account, the two are linked and
+the account is marked verified. That is defensible because signing in with
+Google proves the same thing the emailed code proves — control of the mailbox —
+and refusing to link would leave a person unable to reach files they own.
+
+An account created through Google has **no password at all**, rather than a
+random one nobody holds. Signing in with a password refuses it the same way it
+refuses a wrong password, so the endpoint does not disclose how a given address
+signs in. There is no password reset flow in this product, so such an account
+cannot be taken over by resetting something it does not have.
+
+Google's `email_verified` claim is checked and an unverified address is
+refused. It is the one claim in the token that could otherwise be anything.
 
 ### Argon2id, with a timing equaliser
 
@@ -256,16 +387,45 @@ Status codes follow the tables in Microsoft's guide: `201` carries a `Location`,
 `405` carries an `Allow`, `415` answers a body sent as something other than
 JSON, and `406` answers an `Accept` header that cannot be satisfied.
 
+### Opening and editing a file
+
+|         |                        |                                                        |
+| ------- | ---------------------- | ------------------------------------------------------ |
+| `GET`   | `/files/{id}/preview-url` | Inline URL for an image, video, audio track or PDF  |
+| `GET`   | `/files/{id}/content`     | A small text file, as text                          |
+| `PUT`   | `/files/{id}/content`     | Save an edit — same type, same extension, quota checked |
+
+### The trash
+
+|          |                        |                                                     |
+| -------- | ---------------------- | --------------------------------------------------- |
+| `GET`    | `/files/trash`         | What has been deleted and can still be recovered    |
+| `POST`   | `/files/{id}/restore`  | Put it back                                         |
+| `DELETE` | `/files/{id}/purge`    | Remove it for good, ahead of the retention window   |
+
 ### Authentication
 
-|        |                    |                                                   |
-| ------ | ------------------ | ------------------------------------------------- |
-| `POST` | `/auth/register`   | Create an account and start a session             |
-| `POST` | `/auth/login`      | Exchange credentials for a session                |
-| `POST` | `/auth/refresh`    | Rotate the refresh token, mint a new access token |
-| `POST` | `/auth/logout`     | Revoke this session                               |
-| `POST` | `/auth/logout-all` | Revoke every session for the user                 |
-| `GET`  | `/auth/me`         | Profile and storage usage                         |
+|        |                          |                                                     |
+| ------ | ------------------------ | --------------------------------------------------- |
+| `POST` | `/auth/register`         | Create an account and email it a code — `202`, no session |
+| `POST` | `/auth/verify-email`     | Exchange the code for a session                     |
+| `POST` | `/auth/verify-email/resend` | Send another code, subject to a cooldown         |
+| `POST` | `/auth/login`            | Exchange credentials for a session                  |
+| `POST` | `/auth/refresh`          | Rotate the refresh token, mint a new access token   |
+| `POST` | `/auth/logout`           | Revoke this session                                 |
+| `POST` | `/auth/logout-all`       | Revoke every session for the user                   |
+| `GET`  | `/auth/me`               | Profile and storage usage                           |
+
+### The account — `/users/me`, always the caller
+
+There is no route that names another account. `me` is the only addressable user.
+
+|          |                     |                                                          |
+| -------- | ------------------- | -------------------------------------------------------- |
+| `PATCH`  | `/users/me`         | Display name and preferences                             |
+| `PUT`    | `/users/me/avatar`  | Raw image bytes, ≤ 2 MB, JPEG/PNG/WebP confirmed by signature |
+| `DELETE` | `/users/me/avatar`  | Remove the picture and its object                        |
+| `POST`   | `/users/me/password`| Change the password; every other session is revoked      |
 
 ### Files — all require a bearer token, all scoped to the caller
 
@@ -280,12 +440,32 @@ JSON, and `406` answers an `Accept` header that cannot be satisfied.
 | `GET`    | `/files/{id}/download`     | `302` to a signed URL                                      |
 | `GET`    | `/files/{id}/download-url` | The signed URL as JSON                                     |
 
-### Sharing — no authentication
+### Links — creating and changing them, as the owner
 
-|       |                           |                                     |
-| ----- | ------------------------- | ----------------------------------- |
-| `GET` | `/share/{token}`          | Metadata for a publicly shared file |
-| `GET` | `/share/{token}/download` | `302` to a signed URL               |
+|          |                              |                                              |
+| -------- | ---------------------------- | -------------------------------------------- |
+| `POST`   | `/files/{id}/shares`         | Share one file — `{ role }`                  |
+| `POST`   | `/folders/{id}/shares`       | Share a folder and everything beneath it     |
+| `PATCH`  | `/users/me/shares/{shareId}` | Change the role or the expiry                |
+| `DELETE` | `/users/me/shares/{shareId}` | Revoke; the URL stops working for everyone   |
+
+### Sharing — no authentication at all
+
+A link carries a role: `VIEW` opens and downloads, `EDIT` also uploads, renames
+and deletes inside what was shared. The write routes exist only for the second.
+
+|          |                                          |                                                    |
+| -------- | ---------------------------------------- | -------------------------------------------------- |
+| `GET`    | `/shares/{token}`                        | The shared file, or a folder and its contents — `?folderId=` walks into a subfolder |
+| `GET`    | `/shares/{token}/download`                | `302` to a signed URL (file links)                 |
+| `GET`    | `/shares/{token}/files/{id}/download`     | `302` to a signed URL (inside a shared folder)     |
+| `POST`   | `/shares/{token}/uploads`                 | Reserve an upload into the shared folder           |
+| `POST`   | `/shares/{token}/files/{id}/complete`     | Confirm and verify it                              |
+| `PATCH`  | `/shares/{token}/files/{id}`              | Rename                                             |
+| `DELETE` | `/shares/{token}/files/{id}`              | Delete                                             |
+| `POST`   | `/shares/{token}/folders`                 | Create a subfolder                                 |
+| `PATCH`  | `/shares/{token}/folders/{id}`            | Rename                                             |
+| `DELETE` | `/shares/{token}/folders/{id}`            | Delete                                             |
 
 ### Operations
 
@@ -355,7 +535,7 @@ cookie, and the example JWT secret.
 ## Tests
 
 ```bash
-pnpm test              # 275 tests: 244 API, 31 web
+pnpm test              # 406 tests: 375 API, 31 web
 pnpm test:api          # API only
 pnpm test:web          # web only
 pnpm --filter @sfs/api test:coverage
@@ -400,6 +580,20 @@ What the tests are actually for:
   present a rotated token twice, which the API correctly reads as theft — so the
   app would log itself out. That is a bug you cannot see until it happens to a
   real person.
+- **A link's boundary is asserted with real ids.** A live folder token is handed
+  the id of a file the same owner keeps elsewhere, and must answer 404 — the
+  same answer as an id that never existed.
+- **The edges have their own file.** Two files with one name, two deletes racing
+  each other, and storage failing under a request rather than under the sweeper
+  (which must be a 503, not a 500).
+- **Google sign-in is tested where it can be proved without Google**: that the
+  authorization request carries `state`, a fresh PKCE verifier that never leaves
+  the server, and only the scopes this product needs.
+
+Tests read nothing from the developer's own `.env` beyond the database host:
+optional integrations are explicitly blanked, so a Resend key pasted in for
+local work cannot make the suite send mail, and a Google client cannot make a
+route exist on one machine and not another.
 
 Which test proves which requirement is mapped sentence by sentence in
 [docs/COMPLIANCE.md](docs/COMPLIANCE.md), along with what is deliberately not
@@ -413,41 +607,19 @@ leaked the object permanently.
 
 ## Deploying
 
-Step by step in **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**, including the two
-things that actually break a deployment of this architecture: the bucket needs
-CORS or uploads alone will fail, and signatures must name the host the browser
-will use rather than the one the API uses.
+The production composition, the Railway + Vercel walkthrough, the Google
+sign-in and Resend setup, and the two things that break a deployment if guessed
+(bucket CORS, and the cookie's `SameSite` when the API and the web app are on
+separate sites) are all in **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
 
-One constraint worth knowing before choosing a provider: uploads use a presigned
-POST, so storage must implement S3's `POST Object`. Amazon S3 and MinIO do;
-**Cloudflare R2 does not**, and its compatibility page confirms it.
+In short: `docker compose -f docker-compose.prod.yml up`, or build
+`apps/api/Dockerfile` for anywhere that runs a container and point the web app
+at it with `NEXT_PUBLIC_API_URL`.
 
-### Moving from MinIO to real S3
-
-Nothing in the code changes. The API talks to MinIO through the AWS SDK, so
-moving to Amazon S3 is environment only:
-
-```diff
-- S3_ENDPOINT=http://localhost:9000
-- S3_PUBLIC_ENDPOINT=http://localhost:9000
-- S3_FORCE_PATH_STYLE=true
-+ # omit both endpoints entirely
-+ S3_FORCE_PATH_STYLE=false
-  S3_REGION=ap-southeast-1
-  S3_BUCKET=your-bucket
-```
-
-The bucket must be private, and must allow `POST` and `GET` from the web app's
-origin in its CORS configuration — browsers upload to it directly.
-
-Also set for production: `NODE_ENV=production`, `COOKIE_SECURE=true`, a real
-`JWT_ACCESS_SECRET` (`openssl rand -base64 48`), and `COOKIE_SAME_SITE=none` if
-the API and the web app are on unrelated domains.
-
-`docker-compose.prod.yml` builds and runs both apps from their `Dockerfile`s,
-with migrations as a separate one-shot service. It runs alongside the
-development stack on its own ports, which is how the deployment guide was
-checked.
+Two integrations are optional and off unless configured — **Resend** for the
+sign-up code, and **Google sign-in**. Without a mail provider the code is
+printed to the API log and returned in the response, so the product runs end to
+end with nothing to sign up for. Both are set up in the same document.
 
 ---
 
@@ -464,10 +636,11 @@ one that has not been thought about.
    `content-length-range`. I would add it as a second strategy chosen by file
    size, not as a replacement.
 
-2. **No malware scanning.** Type verification is not virus detection. The
-   architecture already has the right seam for it: `complete` is the single
-   place a file becomes visible, so a scan would go there — as a queued job that
-   holds the file in `PENDING` until it clears, rather than inline.
+2. **No malware scanning.** OWASP asks for it and this does not have it. Type
+   verification is not virus detection. The architecture already has the right
+   seam: `complete` is the single place a file becomes visible, so a scan would
+   go there — as a queued job that holds the file in `PENDING` until it clears,
+   rather than inline.
 
 3. **Rate limits are per-process.** In-memory counters mean a limit of 10
    becomes 30 across three instances. A Redis store for `express-rate-limit`
@@ -478,14 +651,13 @@ one that has not been thought about.
    deployments should run it as a separate process with the flag off in the API,
    or take an advisory lock.
 
-5. **No file versioning or restore.** A delete is recoverable only until the
-   next sweep. A trash retention window would be a `deleted_at` comparison in
-   one query.
+5. **No file versioning.** A delete is reversible for thirty days, but an edit
+   is not: saving a text file overwrites the object. Versions would mean a
+   second table and a key per revision, and would change what "quota" counts.
 
-6. **Antivirus scanning is still absent.** OWASP asks for it and this does not
-   have it. Type verification is not malware detection. `completeUpload` is the
-   one place a file becomes visible, so a scan belongs there — as a queued job
-   that holds the file in `PENDING` until it clears, not inline.
+6. **Editing is text only.** A `.txt`, `.csv`, `.md`, `.json` or `.xml` file can
+   be opened and saved in place. Office documents are download-only, because
+   editing them in a browser means a document engine, not a feature.
 
 7. **Abuse reports are recorded, not worked.** There is no moderation queue and
    no notification; `reviewed_at` is a column nothing sets yet. The endpoint and

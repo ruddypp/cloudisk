@@ -68,6 +68,7 @@ the provider must implement S3's `POST Object` operation, and not all do.
 | ----------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Amazon S3**           | Yes            | The reference implementation. Recommended.                                                                                                                                                                |
 | **MinIO** (self-hosted) | Yes            | What development and the production compose use.                                                                                                                                                          |
+| **Railway Buckets**     | Yes            | Railway's own [upload guide](https://docs.railway.com/storage-buckets/uploading-serving) documents `createPresignedPost` with `content-length-range` — the exact pattern this application uses. CORS is set through the S3 API. |
 | **Cloudflare R2**       | **No**         | Its [S3 compatibility page](https://developers.cloudflare.com/r2/api/s3/api/) lists `PutObject` and multipart, and no `PostObject`. This application would need a different upload strategy to run on R2. |
 | Anything else           | Check          | Look for `POST Object` in the provider's S3 compatibility table before committing.                                                                                                                        |
 
@@ -108,8 +109,17 @@ S3_ACCESS_KEY_ID=
 S3_SECRET_ACCESS_KEY=
 S3_FORCE_PATH_STYLE=false               # true only for MinIO
 
+RESEND_API_KEY=                         # required: carries the sign-up code
+MAIL_FROM=Cloudisk <no-reply@example.com>  # must be on a domain verified with Resend
+
 ENABLE_MAINTENANCE_WORKER=true          # exactly one instance — see below
 ```
+
+`RESEND_API_KEY` is mandatory in production. Without it the API selects the
+console transport, which writes verification codes to the log instead of
+sending them — so every sign-up would stall at the code screen. The environment
+schema refuses to start rather than let that ship. Check the key before the
+first deploy with `pnpm --filter @sfs/api mail:check you@example.com`.
 
 And for the web app:
 
@@ -133,6 +143,68 @@ changed by restarting the container; changing it means rebuilding the image.
 abandoned uploads and purges deleted objects. It is idempotent and safe to run
 repeatedly, but two instances duplicate the work. With more than one replica,
 turn it off on all of them and run it as its own process.
+
+---
+
+## Optional integrations
+
+Both are off unless configured, and both are refused at boot if configured
+half-way — a partial client fails when somebody tries to use it, which is the
+worst moment to find out.
+
+### Email delivery (Resend)
+
+Registration sends a six-digit code to the address being registered, and the
+account holds no session until that code comes back.
+
+| `RESEND_API_KEY` | Transport | Behaviour |
+| ---------------- | --------- | --------- |
+| empty | console | The code is written to the API log and returned in the registration response as `devCode`, so the flow is completable with nothing to sign up for. Refused in production. |
+| set | Resend | The code is emailed. `devCode` is never populated. |
+
+```
+RESEND_API_KEY=re_xxxxxxxxxxxxxxxx
+MAIL_FROM=Cloudisk <no-reply@your-verified-domain.com>
+```
+
+`MAIL_FROM` must sit on a domain verified with Resend. The default,
+`onboarding@resend.dev`, works without verifying anything but delivers only to
+the address that owns the Resend account — fine for a demo, useless for real
+users. Confirm it before trusting it:
+
+```bash
+pnpm --filter @sfs/api mail:check you@example.com
+```
+
+It prints the transport in use and reports the provider's own error if the send
+is refused, which is the difference between a wrong key, an unverified domain,
+and an account still in test mode.
+
+### Google sign-in
+
+```
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REDIRECT_URI=https://api.example.com/api/v1/auth/google/callback
+```
+
+Create an OAuth 2.0 Client ID of type **Web application** in the Google Cloud
+console and register that redirect URI exactly — a single character of
+difference is answered with `redirect_uri_mismatch`. While the consent screen is
+in *Testing*, only addresses on its **Test users** list may sign in.
+
+The web app asks `/api/v1/auth/providers` at runtime and draws the button only
+if the server says it has a client, so there is one bundle for every deployment
+and never a button that leads to a 404.
+
+The flow is an authorization code exchange with PKCE. Three things carry its
+security: a `state` value in an httpOnly cookie, without which anyone could
+complete *their* Google login inside a victim's browser; the PKCE verifier,
+which never leaves the server; and verification of the id token's signature
+against Google's published keys, with the issuer and audience pinned.
+
+Note that the environment is read once, at boot. Changing any of these values
+means restarting the API, not just saving the file.
 
 ---
 
@@ -170,13 +242,113 @@ docker compose -f docker-compose.prod.yml up -d --build
 Storage must still be reachable from the browser at `S3_PUBLIC_ENDPOINT`, which
 means MinIO needs its own hostname and certificate, and its CORS origin set.
 
-### B. Managed services — least to operate
+### B. Railway (API, Postgres, bucket) and Vercel (web)
+
+This is the path the repository is configured for: `railway.json` at the root
+builds the API from its Dockerfile, and `apps/web/vercel.json` builds the web
+app from inside the workspace.
+
+**1. Railway — create the project**
+
+On the project canvas, add three things:
+
+| Add        | How                                                                   |
+| ---------- | --------------------------------------------------------------------- |
+| Postgres   | **+ New → Database → PostgreSQL**                                     |
+| Bucket     | **+ New → Bucket** — pick a region; it cannot be changed later         |
+| API        | **+ New → GitHub Repo**, pointing at this repository                   |
+
+Leave the API service's **Root Directory** at `/`. The Dockerfile installs the
+whole pnpm workspace, so the build context has to be the repository root;
+`railway.json` tells Railway which Dockerfile to use.
+
+**2. Railway — variables on the API service**
+
+Postgres and the bucket both expose their values as references, so nothing is
+copied by hand:
+
+```
+DATABASE_URL           = ${{Postgres.DATABASE_URL}}
+S3_BUCKET              = ${{Bucket.BUCKET}}
+S3_ENDPOINT            = ${{Bucket.ENDPOINT}}
+S3_REGION              = ${{Bucket.REGION}}
+S3_ACCESS_KEY_ID       = ${{Bucket.ACCESS_KEY_ID}}
+S3_SECRET_ACCESS_KEY   = ${{Bucket.SECRET_ACCESS_KEY}}
+S3_FORCE_PATH_STYLE    = false
+
+NODE_ENV               = production
+WEB_APP_URL            = https://your-app.vercel.app
+CORS_ORIGINS           = https://your-app.vercel.app
+JWT_ACCESS_SECRET      = <openssl rand -base64 48>
+
+COOKIE_SECURE          = true
+COOKIE_SAME_SITE       = none
+
+RESEND_API_KEY         = <from the Resend dashboard>
+MAIL_FROM              = Cloudisk <no-reply@your-verified-domain>
+
+RUN_MIGRATIONS_ON_START = true
+```
+
+Three of those are not obvious and all three break something if guessed:
+
+- **`COOKIE_SAME_SITE=none`.** `*.up.railway.app` and `*.vercel.app` are
+  separate sites, so the refresh cookie is a cross-site cookie and a browser
+  will silently drop it under `lax`. The symptom is a session that appears to
+  work until the first reload. `none` requires `COOKIE_SECURE=true`, which the
+  environment schema enforces rather than trusts.
+- **`S3_FORCE_PATH_STYLE=false`.** Railway Buckets use virtual-hosted URLs. Its
+  Credentials tab says if a bucket predates that and needs path style.
+- **`RUN_MIGRATIONS_ON_START=true`.** Railway deploys one service, so the API
+  applies migrations on start. Keep `numReplicas` at 1 — the maintenance worker
+  is single-instance by design, and concurrent migrations are best avoided even
+  though Prisma takes a lock. See [Migrations](#migrations-run-as-their-own-step).
+
+Then generate a public domain for the API service (**Settings → Networking**),
+and use it as `NEXT_PUBLIC_API_URL` below.
+
+**3. Railway — let the browser upload to the bucket**
+
+Uploads go from the browser straight to the bucket, so the bucket's own CORS
+policy decides whether they are allowed. It permits nothing until told:
+
+```bash
+# with the bucket's credentials in the environment
+pnpm --filter @sfs/api storage:cors https://your-app.vercel.app
+pnpm --filter @sfs/api storage:cors --show
+```
+
+Skip this and every other feature works while uploads fail in the browser with
+a CORS error and nothing in the API log — the request never reached the API.
+
+**4. Vercel — the web app**
+
+| Setting          | Value                                       |
+| ---------------- | ------------------------------------------- |
+| Root Directory   | `apps/web`                                  |
+| Framework        | Next.js (detected)                          |
+| Build & install  | From `apps/web/vercel.json` — they step up to the workspace root so pnpm resolves `@sfs/contracts` |
+| Environment      | `NEXT_PUBLIC_API_URL = https://<api>.up.railway.app` |
+
+`NEXT_PUBLIC_API_URL` is inlined into the client bundle at build time, so
+changing it needs a redeploy, not a restart.
+
+**5. Close the loop**
+
+The API's `CORS_ORIGINS` and `WEB_APP_URL` must name the Vercel domain, and the
+bucket's CORS policy must name it too. A preview deployment gets a different
+domain every time, so previews cannot call the API unless that exact domain is
+added to both. That is deliberate: the alternative is allowing `*.vercel.app`
+with credentials, which would let any project on Vercel call this API as its
+users.
+
+### B2. Other managed services
 
 | Piece    | Where                   | Notes                              |
 | -------- | ----------------------- | ---------------------------------- |
 | Postgres | Neon, Supabase, RDS     | Any Postgres 14+                   |
 | Storage  | Amazon S3               | Private bucket, CORS as above      |
-| API      | Railway, Render, Fly.io | From `apps/api/Dockerfile`         |
+| API      | Render, Fly.io          | From `apps/api/Dockerfile`         |
 | Web      | Vercel                  | Set `NEXT_PUBLIC_API_URL` at build |
 
 Run the migration command once per release, before the API rolls out.
