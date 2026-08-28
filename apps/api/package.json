@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "postinstall": "prisma generate",
     "dev": "tsx watch --clear-screen=false src/server.ts",
     "build": "tsup",
     "start": "node dist/server.js",
