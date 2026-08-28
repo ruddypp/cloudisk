@@ -10,7 +10,7 @@ declare global {
       /** Child logger already bound to this request's id. */
       log: Logger;
       /** Present only after `requireAuth` has run. */
-      user?: { id: string; email: string };
+      user?: { id: string; email: string; sessionId: string };
     }
   }
 }

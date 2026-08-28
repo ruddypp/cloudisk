@@ -28,7 +28,9 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
 
   try {
     const claims = await verifyAccessToken(token);
-    req.user = { id: claims.sub, email: claims.email };
+    // The session id travels in the token so an action can spare the session
+    // performing it — changing a password ends the others, not this one.
+    req.user = { id: claims.sub, email: claims.email, sessionId: claims.sid };
     next();
   } catch (error) {
     next(error);
@@ -36,7 +38,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
 }
 
 /** Narrows `req.user` for handlers that run behind `requireAuth`. */
-export function currentUser(req: Request): { id: string; email: string } {
+export function currentUser(req: Request): { id: string; email: string; sessionId: string } {
   /* c8 ignore next 3 -- unreachable when routes are wired correctly */
   if (!req.user) {
     throw new UnauthorizedError(ERROR_CODES.UNAUTHENTICATED, 'Authentication required');
