@@ -9,10 +9,11 @@ import {
   fileGlyphFor,
   CloseIcon,
   DownloadIcon,
-  LinkIcon,
   PencilIcon,
   TrashIcon,
 } from '@/components/icons';
+import { SharePanel } from '@/components/share-panel';
+import { useShares } from '@/lib/use-shares';
 import { Button, ErrorNote, cx } from '@/components/ui/primitives';
 
 /**
@@ -31,15 +32,16 @@ interface FileDetailsProps {
   file: FileResource;
   onUpdate: (file: FileResource, patch: UpdateFileRequest) => Promise<FileResource>;
   onDelete: (file: FileResource) => Promise<void>;
+  /** Re-reads the file after a link is created, changed or revoked. */
+  onRefresh: () => Promise<void>;
   onClose: () => void;
 }
 
-export function FileDetails({ file, onUpdate, onDelete, onClose }: FileDetailsProps) {
+export function FileDetails({ file, onUpdate, onDelete, onRefresh, onClose }: FileDetailsProps) {
+  const { shareFile, setRole, revoke } = useShares();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-
-  const isShared = file.visibility === 'PUBLIC';
 
   // A different file selected is a different set of decisions.
   useEffect(() => {
@@ -116,22 +118,37 @@ export function FileDetails({ file, onUpdate, onDelete, onClose }: FileDetailsPr
         <div className="px-4 py-4">
           {error ? <ErrorNote>{error}</ErrorNote> : null}
 
-          <SharingSection
-            file={file}
-            busy={busy}
-            onToggle={() =>
-              void run(
-                () => onUpdate(file, { visibility: isShared ? 'PRIVATE' : 'PUBLIC' }),
-                isShared ? 'Could not stop sharing this file.' : 'Could not create a link.',
-              )
-            }
-            onRotate={() =>
-              void run(
-                () => onUpdate(file, { rotateShareToken: true }),
-                'Could not replace the link.',
-              )
-            }
-          />
+          <section>
+            <h2 className="text-[13px] font-semibold text-ink">Sharing</h2>
+
+            <div className="mt-3">
+              <SharePanel
+                share={file.share}
+                label="file"
+                busy={busy}
+                onCreate={(role) =>
+                  void run(async () => {
+                    await shareFile(file.id, role);
+                    await onRefresh();
+                  }, 'Could not create a link.')
+                }
+                onSetRole={(role) =>
+                  void run(async () => {
+                    if (!file.share) return;
+                    await setRole(file.share.id, role);
+                    await onRefresh();
+                  }, 'Could not change what the link allows.')
+                }
+                onRevoke={() =>
+                  void run(async () => {
+                    if (!file.share) return;
+                    await revoke(file.share.id);
+                    await onRefresh();
+                  }, 'Could not turn the link off.')
+                }
+              />
+            </div>
+          </section>
         </div>
       </div>
 
@@ -345,109 +362,5 @@ function Preview({ file }: { file: FileResource }) {
         />
       )}
     </div>
-  );
-}
-
-function SharingSection({
-  file,
-  busy,
-  onToggle,
-  onRotate,
-}: {
-  file: FileResource;
-  busy: boolean;
-  onToggle: () => void;
-  onRotate: () => void;
-}) {
-  const [copied, setCopied] = useState(false);
-  const isShared = file.visibility === 'PUBLIC';
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
-
-  return (
-    <section>
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-[13px] font-semibold text-ink">Sharing</h2>
-          <p className="mt-0.5 text-[12px] text-muted">
-            {isShared ? 'Anyone with the link can download this.' : 'Only you can open this file.'}
-          </p>
-        </div>
-
-        {/*
-          A switch rather than a button, because this is a state the file is in
-          rather than an action performed on it — and because the two positions
-          have to be tellable apart without reading a label.
-        */}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={isShared}
-          aria-label="Share this file with a link"
-          disabled={busy}
-          onClick={onToggle}
-          className={cx(
-            'relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50',
-            isShared ? 'bg-honey' : 'bg-line-strong',
-          )}
-        >
-          <span
-            aria-hidden="true"
-            className={cx(
-              'absolute top-0.5 size-5 rounded-full bg-surface shadow-sm transition-[left]',
-              isShared ? 'left-[22px]' : 'left-0.5',
-            )}
-          />
-        </button>
-      </div>
-
-      {isShared ? (
-        <div className="mt-3">
-          {file.share ? (
-            <>
-              <div className="flex items-center gap-2 rounded-control bg-honey-wash px-3 py-2">
-                <LinkIcon className="size-4 shrink-0 text-honey-strong" />
-                <code
-                  className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink"
-                  title={file.share.url}
-                >
-                  {file.share.url}
-                </code>
-              </div>
-
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    void navigator.clipboard
-                      .writeText(file.share!.url)
-                      .then(() => setCopied(true))
-                      // Clipboard access is refused on insecure origins and in
-                      // some browsers. The link is on screen either way.
-                      .catch(() => setCopied(false));
-                  }}
-                >
-                  {copied ? 'Copied' : 'Copy link'}
-                </Button>
-                <Button variant="ghost" size="sm" disabled={busy} onClick={onRotate}>
-                  Replace link
-                </Button>
-              </div>
-
-              <p className="mt-2 text-[12px] text-faint">
-                Replacing gives you a new link and breaks the old one for everyone who has it.
-              </p>
-            </>
-          ) : (
-            <p className="text-[12px] text-muted">Creating the link…</p>
-          )}
-        </div>
-      ) : null}
-    </section>
   );
 }
