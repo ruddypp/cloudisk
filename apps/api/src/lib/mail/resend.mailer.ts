@@ -1,3 +1,4 @@
+import { MailUnavailableError } from '../errors.js';
 import { logger } from '../logger.js';
 import type { Mailer, MailMessage } from './types.js';
 
@@ -11,7 +12,9 @@ import type { Mailer, MailMessage } from './types.js';
  * A failure to send is raised, not swallowed. The caller decides what it means
  * — for a verification code it means the sign-up could not be completed, and
  * saying so is better than leaving someone waiting for an email that is never
- * coming.
+ * coming. It is raised as a 503: a provider that is down, rate limiting us, or
+ * refusing the sender address is not a bug in the request, and a 500 would
+ * tell the caller to stop trying when trying again is exactly right.
  */
 export class ResendMailer implements Mailer {
   readonly transport = 'resend' as const;
@@ -26,21 +29,28 @@ export class ResendMailer implements Mailer {
     // Bounded, so a hanging provider cannot hold a request open indefinitely.
     const abort = AbortSignal.timeout(this.timeoutMs);
 
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: this.from,
-        to: [message.to],
-        subject: message.subject,
-        html: message.html,
-        text: message.text,
-      }),
-      signal: abort,
-    });
+    let response: Response;
+    try {
+      response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: this.from,
+          to: [message.to],
+          subject: message.subject,
+          html: message.html,
+          text: message.text,
+        }),
+        signal: abort,
+      });
+    } catch (cause) {
+      // DNS failure, refused connection, or the timeout above firing.
+      logger.error({ err: cause }, 'Resend could not be reached');
+      throw new MailUnavailableError(undefined, cause);
+    }
 
     if (!response.ok) {
       // The body carries the provider's reason; it goes to the log and never to
@@ -50,7 +60,7 @@ export class ResendMailer implements Mailer {
         { status: response.status, detail: detail.slice(0, 500) },
         'Resend rejected an email',
       );
-      throw new Error(`Resend responded ${response.status}`);
+      throw new MailUnavailableError();
     }
   }
 }

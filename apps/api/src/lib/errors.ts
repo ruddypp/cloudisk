@@ -109,6 +109,20 @@ export class StorageUnavailableError extends AppError {
   }
 }
 
+/**
+ * The email provider could not be reached, or refused the message.
+ *
+ * A 503 rather than a 500: nothing here is wrong with the request, and the
+ * caller's correct response is to try again rather than to change what it
+ * sent. The provider's own reason stays in the log — it is about our account
+ * with them, not about the person signing up.
+ */
+export class MailUnavailableError extends AppError {
+  constructor(message = 'Verification email could not be sent', cause?: unknown) {
+    super({ statusCode: 503, code: ERROR_CODES.MAIL_UNAVAILABLE, message, cause });
+  }
+}
+
 export function isAppError(error: unknown): error is AppError {
   return error instanceof AppError;
 }

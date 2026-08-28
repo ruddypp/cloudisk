@@ -54,6 +54,7 @@ export const ERROR_CODES = {
   // 500 / 503
   INTERNAL_ERROR: 'INTERNAL_ERROR',
   STORAGE_UNAVAILABLE: 'STORAGE_UNAVAILABLE',
+  MAIL_UNAVAILABLE: 'MAIL_UNAVAILABLE',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

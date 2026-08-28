@@ -53,19 +53,33 @@ export class VerificationService {
     );
     const expiresAt = new Date(Date.now() + VERIFICATION_CODE_TTL_SECONDS * 1000);
 
-    await this.db.$transaction(async (tx) => {
+    const issued = await this.db.$transaction(async (tx) => {
       await tx.emailVerification.updateMany({
         where: { userId: user.id, consumedAt: null },
         data: { consumedAt: new Date() },
       });
-      await tx.emailVerification.create({
+      return tx.emailVerification.create({
         data: { userId: user.id, codeHash: hashToken(code), expiresAt },
       });
     });
 
-    await this.mail.send(
-      verificationEmail({ to: user.email, code, displayName: user.displayName }),
-    );
+    /*
+      The row has to exist before the send — a code that reached an inbox but
+      was never stored could not be redeemed. If the send then fails, the row
+      is removed again: the cooldown is measured from the last issue, and
+      leaving it would make the provider's outage cost the caller a minute of
+      waiting for an email nobody ever sent.
+    */
+    try {
+      await this.mail.send(
+        verificationEmail({ to: user.email, code, displayName: user.displayName }),
+      );
+    } catch (error) {
+      await this.db.emailVerification
+        .delete({ where: { id: issued.id } })
+        .catch(() => undefined);
+      throw error;
+    }
 
     logger.info({ userId: user.id, transport: this.mail.transport }, 'Verification code issued');
     return { code, expiresAt };

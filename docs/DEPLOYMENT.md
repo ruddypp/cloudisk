@@ -170,7 +170,9 @@ MAIL_FROM=Cloudisk <no-reply@your-verified-domain.com>
 `MAIL_FROM` must sit on a domain verified with Resend. The default,
 `onboarding@resend.dev`, works without verifying anything but delivers only to
 the address that owns the Resend account — fine for a demo, useless for real
-users. Confirm it before trusting it:
+users. Deployed that way, everyone else's sign-up answers
+`503 MAIL_UNAVAILABLE`: the account is not created, nothing is lost, and they
+can try again once the sender is fixed. Confirm it before trusting it:
 
 ```bash
 pnpm --filter @sfs/api mail:check you@example.com

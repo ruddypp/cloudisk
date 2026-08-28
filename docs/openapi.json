@@ -85,7 +85,8 @@
                   "UNSUPPORTED_MEDIA_TYPE",
                   "RATE_LIMIT_EXCEEDED",
                   "INTERNAL_ERROR",
-                  "STORAGE_UNAVAILABLE"
+                  "STORAGE_UNAVAILABLE",
+                  "MAIL_UNAVAILABLE"
                 ]
               },
               "message": {

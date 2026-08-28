@@ -51,10 +51,18 @@ export function errorHandler(
   const body: ApiErrorBody = {
     error: {
       code: appError.code,
-      // A 500's real message can name internal hosts, queries or paths. Outside
-      // production it is kept, because that is where it helps.
+      /*
+        What gets hidden in production is the message of an error nobody wrote:
+        an unexpected throw, normalised into `InternalError`, whose text can
+        name internal hosts, queries or paths.
+
+        A deliberate 503 — storage down, mail provider refusing — carries a
+        message its author chose for the person reading it, and replacing that
+        with "an unexpected error occurred" costs the caller the one piece of
+        information that tells them to try again rather than to give up.
+      */
       message:
-        appError.statusCode >= 500 && isProduction
+        isProduction && appError.code === ERROR_CODES.INTERNAL_ERROR
           ? 'An unexpected error occurred'
           : appError.message,
       ...(appError.details ? { details: appError.details } : {}),
