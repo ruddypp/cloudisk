@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { MAX_EDITABLE_BYTES } from './constants';
+import type { ShareRole } from './shares';
 import {
   ALLOWED_MIME_TYPES,
   BLOCKED_FILE_EXTENSIONS,
@@ -11,6 +13,7 @@ import {
   isAllowedExtension,
   type AllowedMimeType,
 } from './constants';
+import { folderRefSchema } from './folders';
 import { paginationQuerySchema } from './pagination';
 
 export const FILE_VISIBILITY = ['PRIVATE', 'PUBLIC'] as const;
@@ -115,6 +118,8 @@ export const createUploadRequestSchema = z
     /** Declared size. Verified against the stored object before the file goes READY. */
     size: fileSizeSchema,
     visibility: z.enum(FILE_VISIBILITY).default('PRIVATE'),
+    /** Where to file it. Omitted means the top of the tree. */
+    folderId: folderRefSchema.optional(),
   })
   .superRefine((value, ctx) => {
     // The extension and the declared type must agree. Neither is trusted on its
@@ -146,6 +151,14 @@ export const FILE_SORT_FIELDS = ['createdAt', 'size', 'filename'] as const;
 export type FileSortField = (typeof FILE_SORT_FIELDS)[number];
 
 export const listFilesQuerySchema = paginationQuerySchema.extend({
+  /**
+   * Which folder to look in. Omitted means every folder.
+   *
+   * The dashboard sends `root` for its default view and a folder id when you
+   * step into one. A search deliberately drops the scope and looks everywhere,
+   * because someone searching has stopped caring where they filed it.
+   */
+  folderId: folderRefSchema.optional(),
   /** Case-insensitive substring match against the original filename. */
   q: z.string().trim().max(MAX_FILENAME_LENGTH).optional(),
   visibility: z.enum(FILE_VISIBILITY).optional(),
@@ -160,6 +173,8 @@ export const updateFileRequestSchema = z
   .object({
     filename: filenameSchema.optional(),
     visibility: z.enum(FILE_VISIBILITY).optional(),
+    /** Moves the file. `root` lifts it to the top of the tree. */
+    folderId: folderRefSchema.optional(),
     /**
      * When turning a file public again, issue a fresh token so links shared
      * during a previous public period stay dead.
@@ -167,7 +182,11 @@ export const updateFileRequestSchema = z
     rotateShareToken: z.boolean().optional(),
   })
   .refine(
-    (v) => v.filename !== undefined || v.visibility !== undefined || v.rotateShareToken === true,
+    (v) =>
+      v.filename !== undefined ||
+      v.visibility !== undefined ||
+      v.folderId !== undefined ||
+      v.rotateShareToken === true,
     'At least one field must be provided',
   );
 export type UpdateFileRequest = z.infer<typeof updateFileRequestSchema>;
@@ -204,9 +223,13 @@ export interface FileLinks {
 }
 
 export interface ShareLink {
+  /** Identifies the share itself, for changing its role or revoking it. */
+  id: string;
   token: string;
   /** Absolute URL a recipient can open in a browser. */
   url: string;
+  role: ShareRole;
+  expiresAt: string | null;
 }
 
 /** A file as its owner sees it. */
@@ -217,6 +240,8 @@ export interface FileResource {
   size: number;
   visibility: FileVisibility;
   status: FileStatus;
+  /** Which folder it sits in. Null means the top of the tree. */
+  folderId: string | null;
   checksumSha256: string | null;
   share: ShareLink | null;
   /** What can be done with this file next, without the client knowing the URI scheme. */
@@ -239,6 +264,20 @@ export interface PublicFileResource {
     report: ResourceLink;
   };
 }
+
+/** The text inside a small text file, and whether it is all of it. */
+export interface FileContentResponse {
+  content: string;
+  contentType: string;
+  /** True when the file is longer than the editor is willing to hold. */
+  truncated: boolean;
+}
+
+export const writeFileContentSchema = z.object({
+  // Length is bounded again on the server in bytes; this is the cheap check.
+  content: z.string().max(MAX_EDITABLE_BYTES),
+});
+export type WriteFileContentRequest = z.infer<typeof writeFileContentSchema>;
 
 /** The instructions a browser needs to send bytes straight to object storage. */
 export interface UploadTicket {

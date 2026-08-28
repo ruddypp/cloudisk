@@ -19,8 +19,37 @@ export const UPLOAD_TICKET_TTL_SECONDS = 15 * 60;
 /** Lifetime of a download URL handed to a browser. Short by design. */
 export const DOWNLOAD_URL_TTL_SECONDS = 60;
 
-export const PASSWORD_MIN_LENGTH = 10;
+export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
+
+/**
+ * Everything a password must contain, in the order it is shown to the person
+ * typing one.
+ *
+ * Held as data rather than as a chain of `.refine()` calls so the sign-up form
+ * can tick the rules off live while they type, against exactly the expressions
+ * the API will judge them by. A checklist that agrees with the server is worth
+ * more than a strength meter that guesses.
+ */
+export const PASSWORD_RULES = [
+  { id: 'length', label: `At least ${PASSWORD_MIN_LENGTH} characters`, test: /.{8,}/ },
+  { id: 'lowercase', label: 'A lowercase letter', test: /[a-z]/ },
+  { id: 'uppercase', label: 'An uppercase letter', test: /[A-Z]/ },
+  { id: 'symbol', label: 'A symbol, like ! ? @ or -', test: /[^A-Za-z0-9]/ },
+] as const;
+
+/** How long a one-time email code stays usable. */
+export const VERIFICATION_CODE_LENGTH = 6;
+export const VERIFICATION_CODE_TTL_SECONDS = 10 * 60;
+/** Wrong guesses allowed before a code is burned and a new one is required. */
+export const VERIFICATION_MAX_ATTEMPTS = 5;
+/** Quiet period between two sends of a code to the same address. */
+export const VERIFICATION_RESEND_COOLDOWN_SECONDS = 60;
+
+/** An avatar is a small square image, and is capped far below a normal upload. */
+export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+export const AVATAR_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export type AvatarMimeType = (typeof AVATAR_MIME_TYPES)[number];
 
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE_SIZE = 100;
@@ -111,6 +140,55 @@ export type PreviewableMimeType = (typeof PREVIEWABLE_MIME_TYPES)[number];
 
 export function isPreviewableMimeType(value: string): value is PreviewableMimeType {
   return (PREVIEWABLE_MIME_TYPES as readonly string[]).includes(value);
+}
+
+/**
+ * How a file can be shown, if at all.
+ *
+ * Opening a file is not one behaviour, it is five, and each carries a different
+ * risk. Naming them here means the decision is made once, from the type the
+ * server established by reading the bytes, and every surface — the viewer, the
+ * share page, the API's own guards — asks the same question of the same list.
+ *
+ *   `image`  decoded by <img>: pixels, no scripting context, served inline
+ *   `video`  and `audio`: decoded by a media element, same reasoning
+ *   `pdf`    rendered by the browser's own viewer, in an iframe pointed at the
+ *            storage origin — never at this app's, so a PDF that does run
+ *            script has no cookie, no session and no DOM of ours to touch
+ *   `text`   never served as a document at all: the bytes are fetched and put
+ *            into an element as text, which cannot execute whatever they are
+ *   `none`   everything else — archives, Office documents — download only
+ */
+export type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'none';
+
+/** Text types small enough and plain enough to open, and to edit in place. */
+export const EDITABLE_MIME_TYPES = [
+  'text/plain',
+  'text/csv',
+  'text/markdown',
+  'application/json',
+  'application/xml',
+] as const;
+
+export type EditableMimeType = (typeof EDITABLE_MIME_TYPES)[number];
+
+/** Beyond this, a text file is opened by downloading it rather than in a box. */
+export const MAX_EDITABLE_BYTES = 1024 * 1024;
+
+const VIDEO_PREVIEW_TYPES = ['video/mp4', 'video/webm'] as const;
+const AUDIO_PREVIEW_TYPES = ['audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/mp4'] as const;
+
+export function previewKindOf(contentType: string): PreviewKind {
+  if (isPreviewableMimeType(contentType)) return 'image';
+  if ((VIDEO_PREVIEW_TYPES as readonly string[]).includes(contentType)) return 'video';
+  if ((AUDIO_PREVIEW_TYPES as readonly string[]).includes(contentType)) return 'audio';
+  if (contentType === 'application/pdf') return 'pdf';
+  if ((EDITABLE_MIME_TYPES as readonly string[]).includes(contentType)) return 'text';
+  return 'none';
+}
+
+export function isEditableMimeType(value: string): value is EditableMimeType {
+  return (EDITABLE_MIME_TYPES as readonly string[]).includes(value);
 }
 
 export function isAllowedMimeType(value: string): value is AllowedMimeType {

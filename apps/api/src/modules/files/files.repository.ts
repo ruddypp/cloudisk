@@ -28,6 +28,7 @@ export interface ListResult {
 
 export interface CreatePendingFileInput {
   ownerId: string;
+  folderId: string | null;
   storageKey: string;
   originalName: string;
   declaredContentType: string;
@@ -43,6 +44,7 @@ export class FilesRepository {
     return this.db.file.create({
       data: {
         ownerId: input.ownerId,
+        folderId: input.folderId,
         storageKey: input.storageKey,
         originalName: input.originalName,
         declaredContentType: input.declaredContentType,
@@ -60,24 +62,6 @@ export class FilesRepository {
   /** A file the caller owns, in any status. Returns null for everyone else's. */
   findOwned(ownerId: string, fileId: string): Promise<File | null> {
     return this.db.file.findFirst({ where: { id: fileId, ownerId, ...notDeleted } });
-  }
-
-  /** A publicly shared file, addressed only by its share token. */
-  findSharedByToken(
-    token: string,
-  ): Promise<(File & { owner: { displayName: string | null } }) | null> {
-    return this.db.file.findFirst({
-      where: {
-        shareToken: token,
-        // Each condition is load-bearing: a file that has been made private, is
-        // still uploading, or has been deleted must be indistinguishable from a
-        // token that never existed.
-        visibility: 'PUBLIC',
-        status: 'READY',
-        ...notDeleted,
-      },
-      include: { owner: { select: { displayName: true } } },
-    });
   }
 
   markReady(
@@ -109,7 +93,7 @@ export class FilesRepository {
     data: {
       originalName?: string;
       visibility?: FileVisibility;
-      shareToken?: string | null;
+      folderId?: string | null;
     },
   ): Promise<Prisma.BatchPayload> {
     // `updateMany` rather than `update`, because only the former accepts a
@@ -118,10 +102,28 @@ export class FilesRepository {
     return this.db.file.updateMany({ where: { id: fileId, ownerId, ...notDeleted }, data });
   }
 
-  softDelete(ownerId: string, fileId: string): Promise<Prisma.BatchPayload> {
-    return this.db.file.updateMany({
-      where: { id: fileId, ownerId, ...notDeleted },
-      data: { deletedAt: new Date(), shareToken: null },
+  /**
+   * Soft-deletes a file and kills every link to it in the same statement.
+   *
+   * Deleting a file has to take its links with it. Leaving a share row live
+   * would leave a URL that resolves to a row the owner believes is gone — the
+   * one outcome a delete button must never produce.
+   */
+  async softDelete(ownerId: string, fileId: string): Promise<Prisma.BatchPayload> {
+    return this.db.$transaction(async (tx) => {
+      const result = await tx.file.updateMany({
+        where: { id: fileId, ownerId, ...notDeleted },
+        data: { deletedAt: new Date(), visibility: 'PRIVATE' },
+      });
+
+      if (result.count > 0) {
+        await tx.share.updateMany({
+          where: { ownerId, fileId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+
+      return result;
     });
   }
 
@@ -157,7 +159,11 @@ export class FilesRepository {
    * `COUNT(*)` per request, which is the expensive half of offset pagination on
    * a growing table.
    */
-  async list(ownerId: string, query: ListFilesQuery): Promise<ListResult> {
+  async list(
+    ownerId: string,
+    query: ListFilesQuery,
+    folderId: string | null | undefined,
+  ): Promise<ListResult> {
     const column = SORT_COLUMN[query.sortBy];
     const direction = query.sortOrder;
 
@@ -167,7 +173,17 @@ export class FilesRepository {
       // PENDING and FAILED rows are bookkeeping, not files the user has.
       status: 'READY',
       ...(query.visibility ? { visibility: query.visibility } : {}),
-      ...(query.q ? { originalName: { contains: query.q, mode: 'insensitive' } } : {}),
+      /*
+        A search deliberately ignores the folder scope and looks everywhere.
+        Someone who has started typing a name has stopped caring where they
+        filed it — this is how Drive behaves, and expecting people to navigate
+        to a folder before searching it defeats the point of searching.
+      */
+      ...(query.q
+        ? { originalName: { contains: query.q, mode: 'insensitive' } }
+        : folderId !== undefined
+          ? { folderId }
+          : {}),
       ...(query.cursor ? { AND: [buildKeysetPredicate(column, direction, query.cursor)] } : {}),
     };
 

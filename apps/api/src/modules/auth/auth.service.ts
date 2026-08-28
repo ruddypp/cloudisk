@@ -159,7 +159,7 @@ export class AuthService {
     }
 
     return {
-      user: toPublicUser(user),
+      user: await toPublicUser(user),
       storage: {
         usedBytes: Number(usage._sum.size ?? 0n),
         quotaBytes: Number(user.quotaBytes),
@@ -212,7 +212,7 @@ export class AuthService {
     });
 
     return {
-      auth: { user: toPublicUser(user), accessToken: token, expiresIn },
+      auth: { user: await toPublicUser(user), accessToken: token, expiresIn },
       refreshToken,
       refreshTokenExpiresAt: expiresAt,
     };

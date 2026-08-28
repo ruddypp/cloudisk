@@ -20,12 +20,13 @@ import {
   NotFoundError,
   UnsupportedMediaTypeError,
 } from '../../lib/errors.js';
-import { generateShareToken } from '../../lib/crypto.js';
+import { SharesService } from '../shares/shares.service.js';
 import { getStorage } from '../../lib/storage/index.js';
 import type { StorageProvider } from '../../lib/storage/types.js';
 import { logger } from '../../lib/logger.js';
 import { INSPECTION_PREFIX_BYTES, inspectContent } from './content-inspector.js';
 import { FilesRepository } from './files.repository.js';
+import { FoldersService } from '../folders/folders.service.js';
 import { toFileResource } from './files.mapper.js';
 
 /**
@@ -40,6 +41,10 @@ export class FilesService {
   private readonly db: PrismaClient;
   private readonly storage: StorageProvider;
   private readonly repository: FilesRepository;
+  /** Owns the rules about which folder a caller may file something into. */
+  private readonly folders: FoldersService;
+  /** Owns every rule about links: who may make one, and what it permits. */
+  private readonly shares: SharesService;
 
   /**
    * The storage provider is injected with a default rather than constructed
@@ -50,6 +55,8 @@ export class FilesService {
     this.db = db;
     this.storage = storage;
     this.repository = new FilesRepository(db);
+    this.folders = new FoldersService(db);
+    this.shares = new SharesService(db);
   }
 
   /**
@@ -70,6 +77,10 @@ export class FilesService {
 
     await this.assertQuotaAllows(ownerId, input.size);
 
+    // Refuses a folder belonging to somebody else, so a file cannot be filed
+    // into a stranger's tree.
+    const folderId = await this.folders.resolveParent(ownerId, input.folderId);
+
     /**
      * The storage key is composed entirely of server-generated values. The
      * user's filename never reaches it, which is what makes path traversal,
@@ -81,6 +92,7 @@ export class FilesService {
 
     const file = await this.repository.createPending({
       ownerId,
+      folderId,
       storageKey,
       originalName: normaliseFilename(input.filename),
       declaredContentType: input.contentType,
@@ -194,15 +206,30 @@ export class FilesService {
   }
 
   async list(ownerId: string, query: ListFilesQuery): Promise<Page<FileResource>> {
-    const result = await this.repository.list(ownerId, query);
+    // `undefined` means every folder; `null` means the top of the tree. That
+    // distinction is what lets one endpoint serve both "all my files" and
+    // "what is in this folder".
+    const folderId =
+      query.folderId === undefined
+        ? undefined
+        : await this.folders.resolveParent(ownerId, query.folderId);
+
+    const result = await this.repository.list(ownerId, query, folderId);
+    // One query for the whole page's links rather than one per row.
+    const links = await this.shares.linksForFiles(
+      ownerId,
+      result.items.map((file) => file.id),
+    );
+
     return {
-      items: result.items.map(toFileResource),
+      items: result.items.map((file) => toFileResource(file, links.get(file.id) ?? null)),
       pageInfo: { nextCursor: result.nextCursor, hasNextPage: result.hasNextPage },
     };
   }
 
   async get(ownerId: string, fileId: string): Promise<FileResource> {
-    return toFileResource(await this.requireOwnedFile(ownerId, fileId));
+    const file = await this.requireOwnedFile(ownerId, fileId);
+    return toFileResource(file, await this.linkFor(ownerId, fileId));
   }
 
   /**
@@ -224,9 +251,12 @@ export class FilesService {
 
     const data: {
       originalName?: string;
-      visibility?: 'PRIVATE' | 'PUBLIC';
-      shareToken?: string | null;
+      folderId?: string | null;
     } = {};
+
+    if (input.folderId !== undefined) {
+      data.folderId = await this.folders.resolveParent(ownerId, input.folderId);
+    }
 
     if (input.filename !== undefined) {
       const renamed = normaliseFilename(input.filename);
@@ -253,22 +283,37 @@ export class FilesService {
       data.originalName = renamed;
     }
 
+    await this.repository.update(ownerId, fileId, data);
+
+    /*
+      Visibility is the simple face of sharing, and it now drives the same
+      machinery the richer links use: making a file public mints a VIEW link,
+      making it private revokes every link to it. Keeping one mechanism means a
+      file cannot end up private with a working URL, which two parallel systems
+      would eventually allow.
+    */
     const nextVisibility = input.visibility ?? file.visibility;
 
     if (nextVisibility === 'PRIVATE') {
-      data.visibility = 'PRIVATE';
-      data.shareToken = null;
+      await this.shares.revokeAllForFile(ownerId, fileId);
     } else {
-      data.visibility = 'PUBLIC';
-      // Mint a token when the file has none, and re-mint on request so an owner
-      // can retract a link that spread further than they intended.
-      if (!file.shareToken || input.rotateShareToken) {
-        data.shareToken = generateShareToken();
+      const existing = await this.linkFor(ownerId, fileId);
+      if (!existing) {
+        await this.shares.shareFile(ownerId, fileId, { role: 'VIEW' });
+      } else if (input.rotateShareToken) {
+        // Re-minted on request, so an owner can retract a link that spread
+        // further than they intended.
+        await this.shares.rotateForFile(ownerId, fileId);
       }
     }
 
-    await this.repository.update(ownerId, fileId, data);
-    return toFileResource(await this.requireOwnedFile(ownerId, fileId));
+    const updated = await this.requireOwnedFile(ownerId, fileId);
+    return toFileResource(updated, await this.linkFor(ownerId, fileId));
+  }
+
+  /** The live link to one file, or null. */
+  private async linkFor(ownerId: string, fileId: string) {
+    return (await this.shares.linksForFiles(ownerId, [fileId])).get(fileId) ?? null;
   }
 
   async remove(ownerId: string, fileId: string): Promise<void> {

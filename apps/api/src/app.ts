@@ -12,7 +12,8 @@ import { requireJsonBody } from './middleware/content-negotiation.js';
 import { globalRateLimit } from './middleware/rate-limit.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createFilesRouter } from './modules/files/files.routes.js';
-import { createShareRouter } from './modules/share/share.routes.js';
+import { createSharesRouter } from './modules/shares/shares.routes.js';
+import { createShareAccessRouter } from './modules/shares/share-access.routes.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 import { createDocsRouter } from './openapi/docs.routes.js';
 
@@ -81,7 +82,11 @@ export function createApp(): Express {
         callback(new ForbiddenError(`Origin ${origin} is not permitted`));
       },
       credentials: true,
-      methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+      // PUT is here for one route — the avatar, which is sent as raw image
+      // bytes. Its omission was invisible to the test suite, which calls the
+      // app directly and never issues a preflight, and showed up in a browser
+      // as "could not reach the server".
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
       exposedHeaders: ['X-Request-Id'],
       maxAge: 600,
@@ -107,8 +112,9 @@ export function createApp(): Express {
   const v1 = express.Router();
   v1.use('/auth', createAuthRouter());
   v1.use('/files', createFilesRouter());
+  v1.use('/users/me/shares', createSharesRouter());
   // Plural, because it addresses a collection of shares and an item within it.
-  v1.use('/shares', createShareRouter());
+  v1.use('/shares', createShareAccessRouter());
   v1.use('/docs', createDocsRouter());
   app.use('/api/v1', v1);
 

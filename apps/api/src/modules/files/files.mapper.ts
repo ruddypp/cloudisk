@@ -1,12 +1,11 @@
-import type { File, User } from '@prisma/client';
+import type { File, Share, User } from '@prisma/client';
 import {
   isPreviewableMimeType,
   type FileLinks,
   type FileResource,
   type PublicFileResource,
-  type ShareLink,
 } from '@sfs/contracts';
-import { env } from '../../config/env.js';
+import { shareHref, toShareLink } from '../shares/shares.mapper.js';
 
 /** Where the versioned API lives. Kept here so links and routes cannot drift. */
 const API_ROOT = '/api/v1';
@@ -14,22 +13,14 @@ const API_ROOT = '/api/v1';
 /**
  * The single place a database row becomes an API payload.
  *
- * Two things are centralised here on purpose. `BigInt` is converted to a JSON
- * number exactly once — `size` is `int8` in Postgres so it stays correct past
- * 2 GB, but `JSON.stringify` throws on a BigInt, and scattering conversions
- * would eventually miss one. And share URLs are built from configuration rather
- * than from a request header, so a `Host` header a client controls can never
- * end up inside a link the owner then sends to someone else.
+ * `BigInt` is converted to a JSON number exactly once here — `size` is `int8`
+ * in Postgres so it stays correct past 2 GB, but `JSON.stringify` throws on a
+ * BigInt, and scattering conversions would eventually miss one.
+ *
+ * The file's link is passed in rather than read off the row. A share lives in
+ * its own table now, and a mapper that went looking for it would issue a query
+ * per file in a listing.
  */
-
-export function buildShareUrl(token: string): string {
-  return `${env.WEB_APP_URL.replace(/\/+$/, '')}/s/${token}`;
-}
-
-function toShareLink(file: File): ShareLink | null {
-  if (file.visibility !== 'PUBLIC' || !file.shareToken) return null;
-  return { token: file.shareToken, url: buildShareUrl(file.shareToken) };
-}
 
 /**
  * The operations available on a file, given the state it is in.
@@ -39,7 +30,7 @@ function toShareLink(file: File): ShareLink | null {
  * advertises no share, and a client can drive its interface off what is present
  * instead of re-deriving the same rules the server already applied.
  */
-function toFileLinks(file: File): FileLinks {
+function toFileLinks(file: File, share: Share | null): FileLinks {
   const base = `${API_ROOT}/files/${file.id}`;
 
   const links: FileLinks = {
@@ -54,14 +45,14 @@ function toFileLinks(file: File): FileLinks {
     links.preview = { href: `${base}/preview-url`, method: 'GET' };
   }
 
-  if (file.visibility === 'PUBLIC' && file.shareToken) {
-    links.share = { href: `${API_ROOT}/shares/${file.shareToken}`, method: 'GET' };
+  if (share) {
+    links.share = { href: shareHref(share.token), method: 'GET' };
   }
 
   return links;
 }
 
-export function toFileResource(file: File): FileResource {
+export function toFileResource(file: File, share: Share | null = null): FileResource {
   return {
     id: file.id,
     filename: file.originalName,
@@ -69,9 +60,10 @@ export function toFileResource(file: File): FileResource {
     size: Number(file.size),
     visibility: file.visibility,
     status: file.status,
+    folderId: file.folderId,
     checksumSha256: file.checksumSha256,
-    share: toShareLink(file),
-    links: toFileLinks(file),
+    share: toShareLink(share),
+    links: toFileLinks(file, share),
     createdAt: file.createdAt.toISOString(),
     updatedAt: file.updatedAt.toISOString(),
   };

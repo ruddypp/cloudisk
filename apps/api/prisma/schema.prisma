@@ -30,6 +30,19 @@ model User {
   passwordHash String  @map("password_hash")
   displayName  String? @map("display_name") @db.VarChar(80)
 
+  /// Object key of the avatar image, e.g. `avatars/<uuid>`. Server-generated,
+  /// like every other storage key here.
+  avatarKey String? @map("avatar_key") @db.VarChar(512)
+
+  /// When the address was proven by a code sent to it. Null means the account
+  /// exists but has never answered its own email, and cannot hold a session.
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(6)
+
+  /// Preferences change how the dashboard opens, never what it may do, so they
+  /// are plain columns with safe defaults rather than a permissions concept.
+  defaultVisibility FileVisibility @default(PRIVATE) @map("default_visibility")
+  defaultView       String         @default("grid") @map("default_view") @db.VarChar(8)
+
   /// Per-user storage budget in bytes. Kept on the row so it can be raised for
   /// an individual account without a schema change or a deploy.
   quotaBytes BigInt @default(5368709120) @map("quota_bytes")
@@ -37,10 +50,39 @@ model User {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  files    File[]
-  sessions Session[]
+  files         File[]
+  folders       Folder[]
+  sessions      Session[]
+  verifications EmailVerification[]
+  shares        Share[]
 
   @@map("users")
+}
+
+/// A one-time code sent to a user's address to prove they can read it.
+///
+/// Stored as a SHA-256 digest for the same reason refresh tokens are: a code in
+/// the database is a live credential, and a backup of this table should not be
+/// one. Attempts are counted on the row so a wrong-guess budget survives a
+/// restart, which an in-memory counter would not.
+model EmailVerification {
+  id String @id @default(uuid()) @db.Uuid
+
+  userId String @map("user_id") @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  codeHash String @map("code_hash") @db.Char(64)
+
+  attempts Int @default(0)
+
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  /// One live code per account: issuing a new one consumes the old.
+  @@index([userId, consumedAt])
+  @@index([expiresAt])
+  @@map("email_verifications")
 }
 
 /// One refresh token. Tokens are rotated on every use and stored only as a
@@ -70,6 +112,61 @@ model Session {
   @@index([familyId])
   @@index([expiresAt])
   @@map("sessions")
+}
+
+/// What the holder of a link may do with what it points at.
+enum ShareRole {
+  /// Open, preview, download.
+  VIEW
+  /// Everything VIEW allows, plus uploading, renaming and deleting inside the
+  /// shared item. Never changing the share itself — that stays with the owner.
+  EDIT
+
+  @@map("share_role")
+}
+
+/// A link to one file or one folder, and what it permits.
+///
+/// A row rather than a column on the thing shared, because a share has
+/// properties of its own — a role, an expiry, a moment it was revoked — and
+/// because a folder share is a claim about a whole subtree that no single
+/// column could hold.
+///
+/// The token is the credential. It is 256 bits of randomness and it is the only
+/// thing standing between a link and the files behind it, which is why nothing
+/// derived from the target — an id, a name, a sequence — appears in it.
+model Share {
+  id String @id @default(uuid()) @db.Uuid
+
+  token String @unique @db.VarChar(64)
+
+  ownerId String @map("owner_id") @db.Uuid
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  /// Exactly one of these is set. Enforced by a check constraint in the
+  /// migration, because a share that points at both — or at neither — is a row
+  /// no code path knows how to answer.
+  fileId String? @map("file_id") @db.Uuid
+  file   File?   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  folderId String? @map("folder_id") @db.Uuid
+  folder   Folder? @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  role ShareRole @default(VIEW)
+
+  /// Null means the link lives until it is revoked.
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz(6)
+  /// Revoking keeps the row: the token must stay burned, and a token that is
+  /// merely deleted could be minted again by chance.
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([ownerId])
+  @@index([fileId])
+  @@index([folderId])
+  @@map("shares")
 }
 
 enum FileVisibility {
@@ -126,11 +223,51 @@ enum AbuseReason {
   @@map("abuse_reason")
 }
 
+/// A folder in a user's own tree.
+///
+/// Self-referencing rather than a materialised path: a rename or a move then
+/// touches exactly one row, where a stored path would require rewriting every
+/// descendant. The two questions a path column answers cheaply — what are my
+/// ancestors, and what is beneath me — are answered by recursive queries
+/// instead, which Postgres does well and which stay correct under concurrent
+/// moves.
+model Folder {
+  id String @id @default(uuid()) @db.Uuid
+
+  ownerId String @map("owner_id") @db.Uuid
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  name String @db.VarChar(255)
+
+  /// Null means the folder sits at the top of the tree.
+  parentId String? @map("parent_id") @db.Uuid
+  parent   Folder? @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children Folder[] @relation("FolderTree")
+
+  files  File[]
+  shares Share[]
+
+  /// Soft delete, matching files: the folder leaves the API at once and the
+  /// objects beneath it are removed from storage by the maintenance worker.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  /// Serves the listing of one folder's children, ordered by name.
+  @@index([ownerId, parentId, name])
+  @@map("folders")
+}
+
 model File {
   id String @id @default(uuid()) @db.Uuid
 
   ownerId String @map("owner_id") @db.Uuid
   owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  /// The folder this file sits in. Null means the top of the tree.
+  folderId String? @map("folder_id") @db.Uuid
+  folder   Folder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
 
   /// Opaque object key, e.g. `users/<uuid>/<uuid>`. Contains no user input,
   /// which removes path traversal and dangerous-extension issues at the source.
@@ -154,9 +291,12 @@ model File {
   visibility FileVisibility @default(PRIVATE)
   status     FileStatus     @default(PENDING)
 
-  /// Present only while the file is PUBLIC. Nulling it revokes every link that
-  /// was ever shared, immediately.
-  shareToken String? @unique @map("share_token") @db.VarChar(64)
+  /// Whether this file has a link of its own. Maintained alongside the `Share`
+  /// rows: PUBLIC exactly when at least one live share points straight at it.
+  /// A file that is only reachable through a shared folder stays PRIVATE — its
+  /// reachability belongs to the folder, and revoking that link must take it
+  /// away again.
+  shares Share[]
 
   /// After this instant a PENDING reservation is abandoned and can be reaped.
   uploadExpiresAt DateTime? @map("upload_expires_at") @db.Timestamptz(6)
@@ -171,6 +311,10 @@ model File {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   abuseReports AbuseReport[]
+
+  /// Listing the contents of one folder, newest first — the dashboard's
+  /// default view once folders exist.
+  @@index([ownerId, folderId, createdAt(sort: Desc)])
 
   // One composite index per sort option the dashboard offers. Each is ordered
   // `(owner, sortColumn)` so the keyset predicate and the ORDER BY are served by
@@ -187,5 +331,7 @@ model File {
   // Drive the maintenance worker's two sweeps.
   @@index([status, uploadExpiresAt])
   @@index([deletedAt, purgedAt])
+  /// Serves the trash: one owner's deleted files, newest deletion first.
+  @@index([ownerId, deletedAt(sort: Desc)])
   @@map("files")
 }

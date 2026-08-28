@@ -12,7 +12,8 @@ import { hashPassword } from '../src/modules/auth/password.js';
 const prisma = new PrismaClient();
 
 const DEMO_EMAIL = 'demo@example.com';
-const DEMO_PASSWORD = 'demo-password-123';
+// Satisfies the password policy the sign-up form enforces.
+const DEMO_PASSWORD = 'Demo-password-1';
 
 async function main(): Promise<void> {
   if (process.env['NODE_ENV'] === 'production') {
@@ -26,6 +27,8 @@ async function main(): Promise<void> {
       email: DEMO_EMAIL,
       passwordHash: await hashPassword(DEMO_PASSWORD),
       displayName: 'Demo User',
+      // The demo account skips the inbox round trip it has no inbox for.
+      emailVerifiedAt: new Date(),
     },
   });
 

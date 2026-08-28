@@ -2,5 +2,8 @@ export * from './constants';
 export * from './errors';
 export * from './pagination';
 export * from './auth';
+export * from './users';
 export * from './files';
+export * from './folders';
 export * from './share';
+export * from './shares';
