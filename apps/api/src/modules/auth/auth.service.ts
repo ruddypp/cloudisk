@@ -16,6 +16,7 @@ import { env, isProduction } from '../../config/env.js';
 import { AppError, ConflictError, ForbiddenError, UnauthorizedError } from '../../lib/errors.js';
 import { mailIsSimulated } from '../../lib/mail/index.js';
 import { VerificationService } from './verification.service.js';
+import type { GoogleIdentity } from './google.js';
 import { generateRefreshToken, hashToken } from '../../lib/crypto.js';
 import { logger } from '../../lib/logger.js';
 import { toPublicUser } from './auth.mapper.js';
@@ -165,12 +166,75 @@ export class AuthService {
     return this.sendVerification(user);
   }
 
+  /**
+   * Signs in, or signs up, whoever Google says this is.
+   *
+   * Matching is by Google's subject id first and by address second. The order
+   * matters: an address can be reassigned, and matching on one alone would hand
+   * an account to whoever holds the address today. When an address does match
+   * an existing local account, the two are linked — the person proved they can
+   * read that inbox, which is the same thing the verification code proves.
+   *
+   * An unverified Google address is refused outright. It is the one claim in
+   * the token that could otherwise be anything.
+   */
+  async signInWithGoogle(identity: GoogleIdentity, device: DeviceContext): Promise<IssuedSession> {
+    if (!identity.emailVerified) {
+      throw new ForbiddenError(
+        'Google has not verified that address',
+        ERROR_CODES.EMAIL_NOT_VERIFIED,
+      );
+    }
+
+    const byGoogle = await this.db.user.findUnique({ where: { googleSub: identity.subject } });
+    const existing = byGoogle ?? (await this.db.user.findUnique({ where: { email: identity.email } }));
+
+    const user = existing
+      ? await this.db.user.update({
+          where: { id: existing.id },
+          data: {
+            googleSub: identity.subject,
+            // Signing in with Google proves the address, which is exactly what
+            // the emailed code proves — so an account half way through sign-up
+            // is completed rather than left stuck.
+            emailVerifiedAt: existing.emailVerifiedAt ?? new Date(),
+            displayName: existing.displayName ?? identity.name,
+          },
+        })
+      : await this.db.user.create({
+          data: {
+            email: identity.email,
+            googleSub: identity.subject,
+            // No password at all, rather than a random one nobody holds. Sign-in
+            // then refuses this account a password instead of comparing against
+            // a hash that can never match.
+            passwordHash: null,
+            displayName: identity.name,
+            emailVerifiedAt: new Date(),
+            quotaBytes: BigInt(env.DEFAULT_USER_QUOTA_BYTES),
+          },
+        });
+
+    logger.info({ userId: user.id, returning: Boolean(existing) }, 'Signed in with Google');
+    return this.issueSession(user, randomUUID(), device);
+  }
+
   async login(input: LoginRequest, device: DeviceContext): Promise<IssuedSession> {
     const user = await this.db.user.findUnique({ where: { email: input.email } });
 
     if (!user) {
       // Spend the same work as a real verification before answering, so the
       // response time does not separate known from unknown addresses.
+      await equaliseTiming(input.password);
+      throw new UnauthorizedError(ERROR_CODES.INVALID_CREDENTIALS, 'Invalid email or password');
+    }
+
+    /*
+      An account created through Google has no password to compare against.
+      Answering the same way as a wrong password keeps this endpoint from
+      disclosing how a given address signs in.
+    */
+    if (!user.passwordHash) {
       await equaliseTiming(input.password);
       throw new UnauthorizedError(ERROR_CODES.INVALID_CREDENTIALS, 'Invalid email or password');
     }

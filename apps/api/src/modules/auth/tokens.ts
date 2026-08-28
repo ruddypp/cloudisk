@@ -57,7 +57,11 @@ export async function verifyAccessToken(token: string): Promise<AccessTokenClaim
       clockTolerance: 5,
     });
 
-    if (typeof payload.sub !== 'string' || typeof payload['email'] !== 'string') {
+    if (
+      typeof payload.sub !== 'string' ||
+      typeof payload['email'] !== 'string' ||
+      typeof payload['sid'] !== 'string'
+    ) {
       throw new UnauthorizedError(ERROR_CODES.TOKEN_INVALID, 'Malformed access token');
     }
 

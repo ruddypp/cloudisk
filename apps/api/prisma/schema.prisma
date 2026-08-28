@@ -27,7 +27,14 @@ model User {
   /// Normalised to lowercase at the API boundary, so a plain unique index is
   /// sufficient and no case-insensitive collation extension is required.
   email        String  @unique @db.VarChar(254)
-  passwordHash String  @map("password_hash")
+  /// Null for an account that only ever signs in with Google. Sign-in refuses
+  /// such an account a password rather than comparing against an empty hash.
+  passwordHash String? @map("password_hash")
+
+  /// Google's stable subject id for this person, set when they first sign in
+  /// that way. The email is not the identifier: Google addresses can change,
+  /// and matching on one that has been reassigned would hand over an account.
+  googleSub String? @unique @map("google_sub") @db.VarChar(255)
   displayName  String? @map("display_name") @db.VarChar(80)
 
   /// Object key of the avatar image, e.g. `avatars/<uuid>`. Server-generated,

@@ -11,6 +11,7 @@ import { currentUser } from '../../middleware/require-auth.js';
 import { UnauthorizedError } from '../../lib/errors.js';
 import { ERROR_CODES } from '@sfs/contracts';
 import { REFRESH_COOKIE_NAME, clearRefreshCookie, setRefreshCookie } from './cookies.js';
+import { googleSignInIsConfigured } from './google.js';
 import type { AuthService, DeviceContext, IssuedSession } from './auth.service.js';
 
 /**
@@ -83,6 +84,17 @@ export class AuthController {
 
   me = async (req: Request, res: Response): Promise<void> => {
     res.status(200).json(await this.service.getCurrentUser(currentUser(req).id));
+  };
+
+  /**
+   * What ways in this deployment offers.
+   *
+   * The web app asks rather than being told at build time: whether Google is
+   * configured is a property of the server it is talking to, and a button that
+   * leads to a 404 is worse than no button.
+   */
+  providers = (_req: Request, res: Response): void => {
+    res.status(200).json({ google: googleSignInIsConfigured() });
   };
 
   private respondWithSession(res: Response, issued: IssuedSession, statusCode: number): void {
