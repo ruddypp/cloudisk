@@ -1,4 +1,4 @@
-import express, { type Express } from 'express';
+import express, { type Express, type RequestHandler } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
@@ -12,6 +12,8 @@ import { requireJsonBody } from './middleware/content-negotiation.js';
 import { globalRateLimit } from './middleware/rate-limit.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createFilesRouter } from './modules/files/files.routes.js';
+import { createFoldersRouter } from './modules/folders/folders.routes.js';
+import { createUsersRouter } from './modules/users/users.routes.js';
 import { createSharesRouter } from './modules/shares/shares.routes.js';
 import { createShareAccessRouter } from './modules/shares/share-access.routes.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
@@ -24,6 +26,19 @@ import { createDocsRouter } from './openapi/docs.routes.js';
  * handlers — so the test-suite can drive the real application through Supertest
  * without listening on a socket or racing another test for a port.
  */
+/** Paths whose bodies are not JSON, and are parsed by their own route. */
+const BINARY_BODY_PATHS = ['/api/v1/users/me/avatar'];
+
+function exceptBinaryBodyRoutes(middleware: RequestHandler): RequestHandler {
+  return (req, res, next) => {
+    if (BINARY_BODY_PATHS.includes(req.path)) {
+      next();
+      return;
+    }
+    middleware(req, res, next);
+  };
+}
+
 export function createApp(): Express {
   const app = express();
 
@@ -100,9 +115,16 @@ export function createApp(): Express {
    * so every request body here is a short piece of metadata. Leaving the default
    * 100 kB would accept payloads this API has no use for.
    */
-  // Runs before the parser: it ignores a body whose type it does not recognise,
-  // which would turn a Content-Type mistake into a confusing validation error.
-  app.use(requireJsonBody);
+  /*
+    Runs before the parser: it ignores a body whose type it does not recognise,
+    which would turn a Content-Type mistake into a confusing validation error.
+
+    One route is exempt, and it is listed here rather than left implicit. The
+    avatar endpoint takes image bytes directly, with its own parser, its own
+    two-megabyte ceiling and its own three-type allowlist. Everything else in
+    this API sends JSON, and anything that does not is a mistake.
+  */
+  app.use(exceptBinaryBodyRoutes(requireJsonBody));
   app.use(express.json({ limit: '64kb' }));
   app.use(cookieParser());
   app.use(globalRateLimit);
@@ -112,7 +134,9 @@ export function createApp(): Express {
   const v1 = express.Router();
   v1.use('/auth', createAuthRouter());
   v1.use('/files', createFilesRouter());
+  v1.use('/folders', createFoldersRouter());
   v1.use('/users/me/shares', createSharesRouter());
+  v1.use('/users', createUsersRouter());
   // Plural, because it addresses a collection of shares and an item within it.
   v1.use('/shares', createShareAccessRouter());
   v1.use('/docs', createDocsRouter());
