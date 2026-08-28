@@ -3,6 +3,7 @@ import type {
   CreateDownloadUrlInput,
   CreatePreviewUrlInput,
   CreateUploadTicketInput,
+  PutObjectInput,
   StorageProvider,
   StoredObject,
   UploadTicket,
@@ -45,6 +46,25 @@ export class InMemoryStorageProvider implements StorageProvider {
   private readonly objects = new Map<string, MemoryObject>();
   private readonly tickets = new Map<string, IssuedTicket>();
   private clockNow: () => number = () => Date.now();
+
+  /**
+   * A single failure, armed by a test and consumed by the next call.
+   *
+   * Storage being unavailable is a state the API has to answer well and one no
+   * test can produce by asking politely. Arming exactly one failure keeps the
+   * fault where the test put it instead of leaving the provider broken for
+   * whatever runs next.
+   */
+  private nextStatFailure: Error | null = null;
+  private nextDownloadUrlFailure: Error | null = null;
+
+  putSmallObject(input: PutObjectInput): Promise<void> {
+    if (input.body.byteLength > input.maxSizeBytes) {
+      return Promise.reject(new UploadPolicyViolation('Object exceeds the permitted size'));
+    }
+    this.objects.set(input.key, { body: input.body, contentType: input.contentType });
+    return Promise.resolve();
+  }
 
   createUploadTicket(input: CreateUploadTicketInput): Promise<UploadTicket> {
     const expiresAt = new Date(this.clockNow() + input.expiresInSeconds * 1000);
@@ -91,6 +111,9 @@ export class InMemoryStorageProvider implements StorageProvider {
   }
 
   statObject(key: string): Promise<StoredObject | null> {
+    const failure = this.takeFailure('stat');
+    if (failure) return Promise.reject(failure);
+
     const object = this.objects.get(key);
     if (!object) return Promise.resolve(null);
     return Promise.resolve({
@@ -107,6 +130,9 @@ export class InMemoryStorageProvider implements StorageProvider {
   }
 
   createDownloadUrl(input: CreateDownloadUrlInput): Promise<string> {
+    const failure = this.takeFailure('downloadUrl');
+    if (failure) return Promise.reject(failure);
+
     const disposition = encodeURIComponent(buildAttachmentDisposition(input.downloadFilename));
     return Promise.resolve(
       `memory://downloads/${encodeURIComponent(input.key)}?disposition=${disposition}&expires=${input.expiresInSeconds}`,
@@ -131,6 +157,23 @@ export class InMemoryStorageProvider implements StorageProvider {
 
   // ---- test affordances -------------------------------------------------
 
+  /** Arms one failure of `statObject`, for the next call only. */
+  failNextStat(error: Error): void {
+    this.nextStatFailure = error;
+  }
+
+  /** Arms one failure of `createDownloadUrl`, for the next call only. */
+  failNextDownloadUrl(error: Error): void {
+    this.nextDownloadUrlFailure = error;
+  }
+
+  private takeFailure(kind: 'stat' | 'downloadUrl'): Error | null {
+    const failure = kind === 'stat' ? this.nextStatFailure : this.nextDownloadUrlFailure;
+    if (kind === 'stat') this.nextStatFailure = null;
+    else this.nextDownloadUrlFailure = null;
+    return failure;
+  }
+
   hasObject(key: string): boolean {
     return this.objects.has(key);
   }
@@ -147,5 +190,7 @@ export class InMemoryStorageProvider implements StorageProvider {
     this.objects.clear();
     this.tickets.clear();
     this.clockNow = () => Date.now();
+    this.nextStatFailure = null;
+    this.nextDownloadUrlFailure = null;
   }
 }

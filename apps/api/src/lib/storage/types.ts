@@ -31,6 +31,15 @@ export interface CreateUploadTicketInput {
   expiresInSeconds: number;
 }
 
+export interface PutObjectInput {
+  key: string;
+  body: Buffer;
+  contentType: string;
+  /** Refused above this. The caller has already read the bytes, so this is a
+   * second, independent statement of the limit rather than the only one. */
+  maxSizeBytes: number;
+}
+
 export interface CreateDownloadUrlInput {
   key: string;
   expiresInSeconds: number;
@@ -48,6 +57,16 @@ export interface CreatePreviewUrlInput {
 export interface StorageProvider {
   /** Presigned, size-capped ticket for a direct browser-to-storage upload. */
   createUploadTicket(input: CreateUploadTicketInput): Promise<UploadTicket>;
+
+  /**
+   * Writes a small object the API already holds in memory.
+   *
+   * Deliberately not the path uploads take: a file may be hundreds of
+   * megabytes and must go straight from the browser to storage. This exists for
+   * the one thing that is bounded and tiny — an avatar — where a presigned
+   * round trip would be three requests to move two hundred kilobytes.
+   */
+  putSmallObject(input: PutObjectInput): Promise<void>;
 
   /** Object metadata, or null when the object does not exist. */
   statObject(key: string): Promise<StoredObject | null>;

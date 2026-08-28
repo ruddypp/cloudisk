@@ -4,6 +4,7 @@ import {
   HeadBucketCommand,
   HeadObjectCommand,
   NotFound,
+  PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
@@ -15,6 +16,7 @@ import type {
   CreateDownloadUrlInput,
   CreatePreviewUrlInput,
   CreateUploadTicketInput,
+  PutObjectInput,
   StorageProvider,
   StoredObject,
   UploadTicket,
@@ -43,6 +45,16 @@ export class S3StorageProvider implements StorageProvider {
 
     const baseConfig = {
       region: env.S3_REGION,
+      /*
+        Recent AWS SDK versions attach a CRC32 checksum header to every write by
+        default. Amazon S3 understands it; several S3-compatible services do not,
+        and answer "a header you provided implies functionality that is not
+        implemented" — which is a confusing way to be told an upload was refused
+        for a reason the caller never asked for. Sending the checksum only where
+        the operation actually requires one keeps this code portable across the
+        providers this project is meant to run on, MinIO included.
+      */
+      requestChecksumCalculation: 'WHEN_REQUIRED' as const,
       credentials: {
         accessKeyId: env.S3_ACCESS_KEY_ID,
         secretAccessKey: env.S3_SECRET_ACCESS_KEY,
@@ -95,6 +107,28 @@ export class S3StorageProvider implements StorageProvider {
       };
     } catch (cause) {
       throw new StorageUnavailableError('Could not create an upload ticket', cause);
+    }
+  }
+
+  async putSmallObject(input: PutObjectInput): Promise<void> {
+    if (input.body.byteLength > input.maxSizeBytes) {
+      throw new StorageUnavailableError('Object exceeds the permitted size');
+    }
+
+    try {
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: input.key,
+          Body: input.body,
+          ContentType: input.contentType,
+          // Stored objects are private. Reads happen through presigned URLs,
+          // never through a public bucket policy.
+          ContentLength: input.body.byteLength,
+        }),
+      );
+    } catch (cause) {
+      throw new StorageUnavailableError('Could not store the object', cause);
     }
   }
 
