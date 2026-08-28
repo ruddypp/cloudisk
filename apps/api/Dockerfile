@@ -36,20 +36,24 @@ FROM base AS runtime
 ENV NODE_ENV=production
 
 COPY --from=build --chown=node:node /out /app
+COPY --from=build --chown=node:node /app/apps/api/docker-entrypoint.sh /app/docker-entrypoint.sh
 
 # Never run as root.
 USER node
 EXPOSE 4000
 
+# Reads PORT, because a platform that assigns one — Railway does — would
+# otherwise have a container reporting unhealthy while serving fine.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:4000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||4000)+'/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-# The process installs its own SIGTERM handler to drain in-flight requests, so
-# it must receive the signal directly rather than through a shell.
+# The entrypoint execs node, so the process still receives SIGTERM directly and
+# drains in-flight requests with its own handler.
 #
-# Migrations run from this same image with a different command:
+# Migrations run from this same image, either by the entrypoint when
+# RUN_MIGRATIONS_ON_START=true or as a separate command:
 #   ./node_modules/.bin/prisma migrate deploy
 # A dedicated migration image built from the build stage carried the entire
 # workspace — three gigabytes to run one command — and this image already has
 # the CLI and the schema it needs.
-CMD ["node", "dist/server.js"]
+CMD ["./docker-entrypoint.sh"]
