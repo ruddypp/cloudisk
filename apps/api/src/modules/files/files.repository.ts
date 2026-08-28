@@ -217,11 +217,56 @@ export class FilesRepository {
     });
   }
 
-  /** Soft-deleted rows whose object is still occupying space in storage. */
-  findPurgeable(limit: number): Promise<File[]> {
+  /**
+   * Soft-deleted rows old enough to remove from storage for good.
+   *
+   * The cutoff is what makes the trash a trash rather than a delay: until it
+   * passes, the row is recoverable and its object is still there to recover.
+   */
+  findPurgeable(limit: number, deletedBefore: Date): Promise<File[]> {
     return this.db.file.findMany({
-      where: { deletedAt: { not: null }, purgedAt: null },
+      where: { deletedAt: { not: null, lt: deletedBefore }, purgedAt: null },
       take: limit,
+    });
+  }
+
+  /** What is in the trash, newest deletion first. */
+  listDeleted(ownerId: string, limit: number): Promise<File[]> {
+    return this.db.file.findMany({
+      where: { ownerId, deletedAt: { not: null }, purgedAt: null, status: 'READY' },
+      orderBy: { deletedAt: 'desc' },
+      take: limit,
+    });
+  }
+
+  findDeleted(ownerId: string, fileId: string): Promise<File | null> {
+    return this.db.file.findFirst({
+      where: { id: fileId, ownerId, deletedAt: { not: null }, purgedAt: null },
+    });
+  }
+
+  /**
+   * Puts a file back.
+   *
+   * The folder it was in may itself have been deleted since, so the caller
+   * decides where it lands — restoring into a folder that is in the trash would
+   * make the file invisible again, which is not what "restore" promised.
+   */
+  restore(ownerId: string, fileId: string, folderId: string | null): Promise<Prisma.BatchPayload> {
+    return this.db.file.updateMany({
+      where: { id: fileId, ownerId, deletedAt: { not: null }, purgedAt: null },
+      data: { deletedAt: null, folderId },
+    });
+  }
+
+  /** Marks a row for immediate removal, bypassing the retention window. */
+  expireNow(ownerId: string, fileId: string): Promise<Prisma.BatchPayload> {
+    return this.db.file.updateMany({
+      where: { id: fileId, ownerId, deletedAt: { not: null }, purgedAt: null },
+      // Dated in the past so the next sweep treats it as long expired. The
+      // object is removed by the same code path as every other purge, rather
+      // than by a second one written for this button.
+      data: { deletedAt: new Date(0) },
     });
   }
 

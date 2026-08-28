@@ -1,9 +1,11 @@
 import type { Request, Response } from 'express';
+import type { FileContentResponse } from '@sfs/contracts';
 import {
   completeUploadRequestSchema,
   createUploadRequestSchema,
   listFilesQuerySchema,
   updateFileRequestSchema,
+  writeFileContentSchema,
 } from '@sfs/contracts';
 import { body, params, query } from '../../middleware/validate.js';
 import { currentUser } from '../../middleware/require-auth.js';
@@ -108,5 +110,42 @@ export class FilesController {
     const payload = await this.service.createDownloadUrl(user.id, fileId);
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json(payload);
+  };
+
+  // -- opening a file ------------------------------------------------------
+
+  readContent = async (req: Request, res: Response): Promise<void> => {
+    const { fileId } = params(req, fileIdParamsSchema);
+    const payload: FileContentResponse = await this.service.readTextContent(
+      currentUser(req).id,
+      fileId,
+    );
+
+    // The contents of a private file, never cached by anything in between.
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json(payload);
+  };
+
+  writeContent = async (req: Request, res: Response): Promise<void> => {
+    const { fileId } = params(req, fileIdParamsSchema);
+    const { content } = body(req, writeFileContentSchema);
+    res.status(200).json(await this.service.writeTextContent(currentUser(req).id, fileId, content));
+  };
+
+  // -- the trash -----------------------------------------------------------
+
+  trash = async (req: Request, res: Response): Promise<void> => {
+    res.status(200).json({ items: await this.service.listTrash(currentUser(req).id) });
+  };
+
+  restore = async (req: Request, res: Response): Promise<void> => {
+    const { fileId } = params(req, fileIdParamsSchema);
+    res.status(200).json(await this.service.restore(currentUser(req).id, fileId));
+  };
+
+  purge = async (req: Request, res: Response): Promise<void> => {
+    const { fileId } = params(req, fileIdParamsSchema);
+    await this.service.purge(currentUser(req).id, fileId);
+    res.status(204).send();
   };
 }

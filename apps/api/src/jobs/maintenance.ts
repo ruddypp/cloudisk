@@ -100,7 +100,9 @@ export class MaintenanceWorker {
   }
 
   private async purgeDeletedObjects(): Promise<number> {
-    const purgeable = await this.repository.findPurgeable(BATCH_SIZE);
+    // Only what has been in the trash long enough to be past recovering.
+    const cutoff = new Date(Date.now() - env.TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    const purgeable = await this.repository.findPurgeable(BATCH_SIZE, cutoff);
     let count = 0;
 
     for (const file of purgeable) {

@@ -12,7 +12,7 @@ import { downloadRateLimit, uploadRateLimit } from '../../middleware/rate-limit.
 import { requireJsonAcceptable, useMethodNotAllowed } from '../../middleware/content-negotiation.js';
 import { FilesController } from './files.controller.js';
 import { FilesService } from './files.service.js';
-import { createShareRequestSchema } from '@sfs/contracts';
+import { createShareRequestSchema, writeFileContentSchema } from '@sfs/contracts';
 import { SharesController } from '../shares/shares.controller.js';
 import { SharesService } from '../shares/shares.service.js';
 import { fileIdParamsSchema } from './files.schemas.js';
@@ -55,7 +55,24 @@ export function createFilesRouter(): Router {
   );
 
   router.get('/', validate({ query: listFilesQuerySchema }), controller.list);
+  /*
+    The trash is registered before `/:fileId`, or Express would read the word
+    "trash" as a file id and answer 400 for a malformed uuid.
+  */
+  router.get('/trash', controller.trash);
+
   router.get('/:fileId', validate({ params: fileIdParamsSchema }), controller.get);
+
+  // Opening a text file, and saving it again.
+  router.get('/:fileId/content', validate({ params: fileIdParamsSchema }), controller.readContent);
+  router.put(
+    '/:fileId/content',
+    validate({ params: fileIdParamsSchema, body: writeFileContentSchema }),
+    controller.writeContent,
+  );
+
+  router.post('/:fileId/restore', validate({ params: fileIdParamsSchema }), controller.restore);
+  router.delete('/:fileId/purge', validate({ params: fileIdParamsSchema }), controller.purge);
   router.get(
     '/:fileId/preview-url',
     validate({ params: fileIdParamsSchema }),

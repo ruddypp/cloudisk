@@ -1,10 +1,13 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import {
   ERROR_CODES,
   EXTENSIONS_BY_MIME,
   extensionOf,
-  isPreviewableMimeType,
+  isEditableMimeType,
+  previewKindOf,
+  MAX_EDITABLE_BYTES,
+  type PreviewKind,
   type CompleteUploadRequest,
   type CreateUploadRequest,
   type CreateUploadResponse,
@@ -16,6 +19,7 @@ import {
 import { env } from '../../config/env.js';
 import {
   BadRequestError,
+  PayloadTooLargeError,
   ConflictError,
   NotFoundError,
   UnsupportedMediaTypeError,
@@ -37,6 +41,12 @@ import { toFileResource } from './files.mapper.js';
  * to a caller id, because there is never a moment where the service is holding
  * a row it was not entitled to read.
  */
+/** Preview kinds the storage service may serve inline. Text is not one. */
+const INLINE_PREVIEW_KINDS: PreviewKind[] = ['image', 'video', 'audio', 'pdf'];
+
+/** The trash is a recovery screen, not an archive to page through. */
+const TRASH_PAGE_SIZE = 200;
+
 export class FilesService {
   private readonly db: PrismaClient;
   private readonly storage: StorageProvider;
@@ -326,6 +336,56 @@ export class FilesService {
     // a network call to a third party.
   }
 
+  /**
+   * What is in the trash.
+   *
+   * Deleting has always been reversible in the database; this is what makes it
+   * reversible for the person who did it. Rows here are still counted against
+   * nothing — the quota only counts files that are not deleted — so a full
+   * trash never blocks an upload.
+   */
+  async listTrash(ownerId: string): Promise<FileResource[]> {
+    const files = await this.repository.listDeleted(ownerId, TRASH_PAGE_SIZE);
+    // No links: a deleted file's shares were revoked when it was deleted, and
+    // restoring must not bring them back.
+    return files.map((file) => toFileResource(file, null));
+  }
+
+  /**
+   * Puts a file back where it was, or at the top of the tree if that folder is
+   * itself gone.
+   */
+  async restore(ownerId: string, fileId: string): Promise<FileResource> {
+    const file = await this.repository.findDeleted(ownerId, fileId);
+    if (!file) throw new NotFoundError(ERROR_CODES.FILE_NOT_FOUND, 'File not found');
+
+    await this.assertQuotaAllows(ownerId, Number(file.size), file.id);
+
+    const folderStillThere =
+      file.folderId === null ? true : Boolean(await this.folders.exists(ownerId, file.folderId));
+
+    await this.repository.restore(ownerId, fileId, folderStillThere ? file.folderId : null);
+
+    const restored = await this.requireOwnedFile(ownerId, fileId);
+    logger.info({ ownerId, fileId }, 'File restored from trash');
+    return toFileResource(restored, null);
+  }
+
+  /**
+   * Empties one file out of the trash for good.
+   *
+   * The row is dated into the past rather than deleted here, so the object is
+   * removed by the same sweep that removes everything else. One code path
+   * deletes bytes, and it is the one that already handles a storage outage.
+   */
+  async purge(ownerId: string, fileId: string): Promise<void> {
+    const result = await this.repository.expireNow(ownerId, fileId);
+    if (result.count === 0) {
+      throw new NotFoundError(ERROR_CODES.FILE_NOT_FOUND, 'File not found');
+    }
+    logger.info({ ownerId, fileId }, 'File emptied from trash');
+  }
+
   /** A short-lived, attachment-forced URL for the owner of a file. */
   async createDownloadUrl(
     ownerId: string,
@@ -370,7 +430,18 @@ export class FilesService {
       throw new BadRequestError(ERROR_CODES.UPLOAD_INCOMPLETE, 'This file is not available yet');
     }
 
-    if (!isPreviewableMimeType(file.contentType)) {
+    /*
+      Widened past images, but not to everything. A browser decodes an image,
+      a video and an audio track into media and nothing else; a PDF is rendered
+      by the browser's own viewer, which is sandboxed and — crucially — pointed
+      at the storage origin rather than this app's, so a PDF that does execute
+      script finds no session and no DOM of ours there.
+
+      Text is deliberately absent: it is read through `readTextContent` and put
+      into an element as text, never served as a document, because a file whose
+      bytes are HTML must never be handed to a browser to interpret.
+    */
+    if (!INLINE_PREVIEW_KINDS.includes(previewKindOf(file.contentType))) {
       throw new UnsupportedMediaTypeError(
         ERROR_CODES.UNSUPPORTED_MEDIA_TYPE,
         'This file type cannot be previewed',
@@ -388,6 +459,95 @@ export class FilesService {
       contentType: file.contentType,
       expiresAt: new Date(Date.now() + env.DOWNLOAD_URL_TTL_SECONDS * 1000).toISOString(),
     };
+  }
+
+  /**
+   * The bytes of a small text file, as text.
+   *
+   * Read through the API rather than handed to the browser as a document. The
+   * client puts the result into an element as text, so what comes back is shown
+   * rather than interpreted — which is the only safe way to open a file whose
+   * contents might be HTML.
+   */
+  async readTextContent(
+    ownerId: string,
+    fileId: string,
+  ): Promise<{ content: string; contentType: string; truncated: boolean }> {
+    const file = await this.requireOwnedFile(ownerId, fileId);
+
+    if (file.status !== 'READY') {
+      throw new BadRequestError(ERROR_CODES.UPLOAD_INCOMPLETE, 'This file is not available yet');
+    }
+
+    if (!isEditableMimeType(file.contentType)) {
+      throw new UnsupportedMediaTypeError(
+        ERROR_CODES.UNSUPPORTED_MEDIA_TYPE,
+        'This file is not text',
+      );
+    }
+
+    // Bounded regardless of what the row says: the cap is about how much this
+    // process is willing to hold, not about how big the file claims to be.
+    const bytes = await this.storage.readPrefix(file.storageKey, MAX_EDITABLE_BYTES + 1);
+    const truncated = bytes.byteLength > MAX_EDITABLE_BYTES;
+
+    return {
+      content: bytes.subarray(0, MAX_EDITABLE_BYTES).toString('utf8'),
+      contentType: file.contentType,
+      truncated,
+    };
+  }
+
+  /**
+   * Replaces the contents of a text file.
+   *
+   * Editing is a write of the whole object, not a patch: these are small files,
+   * and a partial write that fails halfway would leave a document nobody asked
+   * for. The recorded size and checksum are updated from what was actually
+   * stored, so the metadata never describes a previous version.
+   *
+   * The type cannot change. A `.txt` that could be rewritten into something
+   * else would undo the extension-matches-content rule the upload path enforces.
+   */
+  async writeTextContent(ownerId: string, fileId: string, content: string): Promise<FileResource> {
+    const file = await this.requireOwnedFile(ownerId, fileId);
+
+    if (file.status !== 'READY') {
+      throw new BadRequestError(ERROR_CODES.UPLOAD_INCOMPLETE, 'This file is not available yet');
+    }
+
+    if (!isEditableMimeType(file.contentType)) {
+      throw new UnsupportedMediaTypeError(
+        ERROR_CODES.UNSUPPORTED_MEDIA_TYPE,
+        'This file is not text',
+      );
+    }
+
+    const bytes = Buffer.from(content, 'utf8');
+    if (bytes.byteLength > MAX_EDITABLE_BYTES) {
+      throw new PayloadTooLargeError('That is too long to save in the editor');
+    }
+
+    // Growth is charged like any other upload: an edit that would take the
+    // account past its quota is refused, not quietly allowed.
+    const growth = bytes.byteLength - Number(file.size);
+    if (growth > 0) await this.assertQuotaAllows(ownerId, growth);
+
+    await this.storage.putSmallObject({
+      key: file.storageKey,
+      body: bytes,
+      contentType: file.contentType,
+      maxSizeBytes: MAX_EDITABLE_BYTES,
+    });
+
+    const updated = await this.repository.markReady(fileId, {
+      contentType: file.contentType,
+      size: bytes.byteLength,
+      checksumSha256: sha256Of(bytes),
+    });
+
+    logger.info({ ownerId, fileId, size: bytes.byteLength }, 'Text file edited');
+    return toFileResource(updated, await this.linkFor(ownerId, fileId));
   }
 
   // -- internals ----------------------------------------------------------
@@ -465,4 +625,9 @@ export class FilesService {
  */
 function normaliseFilename(filename: string): string {
   return filename.normalize('NFC').trim();
+}
+
+/** The digest recorded for an edited file, so the metadata matches the bytes. */
+function sha256Of(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex');
 }
