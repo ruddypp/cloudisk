@@ -88,6 +88,37 @@ export interface UploadManagerCallbacks {
   onCompleted: (file: FileResource) => void;
 }
 
+/**
+ * Where the three steps of an upload are addressed.
+ *
+ * The same queue serves the owner's dashboard and a shared folder someone
+ * opened with a link and no account. Only the two URLs differ — the reservation
+ * and the confirmation — and the transfer in between goes straight to storage
+ * either way. Parameterising this rather than writing a second manager is what
+ * keeps concurrency, cancellation, progress and retry identical on both.
+ */
+export interface UploadEndpoints {
+  reserve: string;
+  complete: (fileId: string) => string;
+  /** False for a share link, which carries no session at all. */
+  authenticated: boolean;
+}
+
+const OWNER_ENDPOINTS: UploadEndpoints = {
+  reserve: '/api/v1/files/uploads',
+  complete: (fileId) => `/api/v1/files/${fileId}/complete`,
+  authenticated: true,
+};
+
+/** The same three steps, addressed through a share token. */
+export function shareEndpoints(token: string): UploadEndpoints {
+  return {
+    reserve: `/api/v1/shares/${token}/uploads`,
+    complete: (fileId) => `/api/v1/shares/${token}/files/${fileId}/complete`,
+    authenticated: false,
+  };
+}
+
 export class UploadManager {
   private readonly handles = new Map<string, UploadHandle>();
   private sequence = 0;
@@ -99,9 +130,12 @@ export class UploadManager {
   private active = 0;
   private readonly waiting: Array<() => void> = [];
 
-  constructor(private readonly callbacks: UploadManagerCallbacks) {}
+  constructor(
+    private readonly callbacks: UploadManagerCallbacks,
+    private readonly endpoints: UploadEndpoints = OWNER_ENDPOINTS,
+  ) {}
 
-  enqueue(files: File[], visibility: FileVisibility): void {
+  enqueue(files: File[], visibility: FileVisibility, folderId?: string): void {
     for (const file of files) {
       this.sequence += 1;
       const id = `upload-${this.sequence}`;
@@ -120,7 +154,7 @@ export class UploadManager {
         abort: () => undefined,
       });
 
-      void this.run(id, file, visibility);
+      void this.run(id, file, visibility, folderId);
     }
     this.emit();
   }
@@ -152,7 +186,12 @@ export class UploadManager {
     this.emit();
   }
 
-  private async run(id: string, file: File, visibility: FileVisibility): Promise<void> {
+  private async run(
+    id: string,
+    file: File,
+    visibility: FileVisibility,
+    folderId?: string,
+  ): Promise<void> {
     await this.acquireSlot();
 
     // The queue may have been long enough that the user gave up on this one.
@@ -162,13 +201,15 @@ export class UploadManager {
     }
 
     try {
-      const ticket = await apiRequest<CreateUploadResponse>('/api/v1/files/uploads', {
+      const ticket = await apiRequest<CreateUploadResponse>(this.endpoints.reserve, {
         method: 'POST',
+        authenticated: this.endpoints.authenticated,
         body: {
           filename: file.name,
           contentType: file.type,
           size: file.size,
           visibility,
+          ...(folderId ? { folderId } : {}),
         },
       });
 
@@ -181,10 +222,10 @@ export class UploadManager {
 
       this.update(id, { status: 'verifying', progress: 100 });
 
-      const published = await apiRequest<FileResource>(`/api/v1/files/${ticket.file.id}/complete`, {
-        method: 'POST',
-        body: {},
-      });
+      const published = await apiRequest<FileResource>(
+        this.endpoints.complete(ticket.file.id),
+        { method: 'POST', authenticated: this.endpoints.authenticated, body: {} },
+      );
 
       this.update(id, { status: 'done', result: published });
       this.callbacks.onCompleted(published);

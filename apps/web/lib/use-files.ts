@@ -1,12 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type {
-  FileResource,
-  FileSortField,
-  FileVisibility,
-  Page,
-  UpdateFileRequest,
+import {
+  FOLDER_ROOT,
+  type FileResource,
+  type FileSortField,
+  type FileVisibility,
+  type FolderRef,
+  type Page,
+  type UpdateFileRequest,
 } from '@sfs/contracts';
 import { ApiError, apiRequest } from './api-client';
 
@@ -20,6 +22,8 @@ import { ApiError, apiRequest } from './api-client';
  */
 
 export interface FileQuery {
+  /** Which folder to list. A search ignores this, by design. */
+  folderId: FolderRef;
   search: string;
   visibility: FileVisibility | 'ALL';
   sortBy: FileSortField;
@@ -27,6 +31,7 @@ export interface FileQuery {
 }
 
 export const DEFAULT_QUERY: FileQuery = {
+  folderId: FOLDER_ROOT,
   search: '',
   visibility: 'ALL',
   sortBy: 'createdAt',
@@ -57,6 +62,7 @@ export function useFiles(enabled: boolean) {
       limit: String(PAGE_SIZE),
       sortBy: current.sortBy,
       sortOrder: current.sortOrder,
+      folderId: current.folderId,
     });
     if (current.search.trim()) params.set('q', current.search.trim());
     if (current.visibility !== 'ALL') params.set('visibility', current.visibility);
@@ -90,10 +96,9 @@ export function useFiles(enabled: boolean) {
 
   useEffect(() => {
     if (!enabled) return;
-
-    // Debounced so typing a search term does not issue a request per character.
-    const timer = setTimeout(() => void load(query), query.search ? 250 : 0);
-    return () => clearTimeout(timer);
+    // The search term arrives here already debounced, by the screen that owns
+    // the input. Pacing it twice would make the list feel behind the typing.
+    void load(query);
   }, [enabled, query, load]);
 
   const loadMore = useCallback(async () => {

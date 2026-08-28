@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { ALLOWED_MIME_TYPES, MAX_FILE_SIZE_BYTES, type FileVisibility } from '@sfs/contracts';
 import { screenFile, type RejectedFile } from '@/lib/upload-manager';
+import { isExternalUpload } from '@/lib/dnd';
 import { UploadIcon } from '@/components/icons';
 import { Button, cx } from '@/components/ui/primitives';
 
@@ -80,7 +81,15 @@ export function DropTarget({
   onRejected,
   className,
   children,
-}: UploadIntake & { className?: string; children: React.ReactNode }) {
+  onBackgroundClick,
+  onBackgroundContextMenu,
+}: UploadIntake & {
+  className?: string;
+  children: React.ReactNode;
+  /** Clicking the area around the files, which clears a selection. */
+  onBackgroundClick?: () => void;
+  onBackgroundContextMenu?: (event: React.MouseEvent) => void;
+}) {
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
 
@@ -92,21 +101,34 @@ export function DropTarget({
   return (
     <div
       onDragEnter={(event) => {
+        // A file being moved between folders is dragged over this same area.
+        // Only a drag carrying files from outside the browser is an upload.
+        if (!isExternalUpload(event)) return;
         event.preventDefault();
         depth.current += 1;
         setDragging(true);
       }}
-      onDragOver={(event) => event.preventDefault()}
+      onDragOver={(event) => {
+        if (isExternalUpload(event)) event.preventDefault();
+      }}
       onDragLeave={(event) => {
         event.preventDefault();
         depth.current -= 1;
         if (depth.current <= 0) setDragging(false);
       }}
       onDrop={(event) => {
+        if (!isExternalUpload(event)) return;
         event.preventDefault();
         end();
         intake(event.dataTransfer.files, { onFiles, onRejected });
       }}
+      onClick={(event) => {
+        // Only the padding around the list, never a click that started on a
+        // tile — those select, and clearing the selection they just made would
+        // make the whole grid feel unresponsive.
+        if (event.target === event.currentTarget) onBackgroundClick?.();
+      }}
+      onContextMenu={onBackgroundContextMenu}
       className={cx('relative', className)}
     >
       {children}
