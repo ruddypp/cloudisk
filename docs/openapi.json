@@ -56,22 +56,29 @@
                   "VALIDATION_ERROR",
                   "MALFORMED_JSON",
                   "UPLOAD_NOT_PENDING",
+                  "FOLDER_TOO_DEEP",
                   "UPLOAD_INCOMPLETE",
                   "FILE_TYPE_MISMATCH",
                   "FILE_TYPE_NOT_ALLOWED",
                   "FILE_TOO_LARGE",
                   "FILE_EMPTY",
+                  "INVALID_VERIFICATION_CODE",
+                  "VERIFICATION_EXPIRED",
                   "UNAUTHENTICATED",
                   "INVALID_CREDENTIALS",
                   "TOKEN_EXPIRED",
                   "TOKEN_INVALID",
                   "SESSION_REVOKED",
                   "FORBIDDEN",
+                  "EMAIL_NOT_VERIFIED",
                   "NOT_FOUND",
                   "FILE_NOT_FOUND",
+                  "FOLDER_NOT_FOUND",
                   "SHARE_NOT_FOUND",
                   "EMAIL_ALREADY_REGISTERED",
+                  "EMAIL_ALREADY_VERIFIED",
                   "QUOTA_EXCEEDED",
+                  "FOLDER_CYCLE",
                   "METHOD_NOT_ALLOWED",
                   "NOT_ACCEPTABLE",
                   "PAYLOAD_TOO_LARGE",
@@ -135,7 +142,7 @@
           },
           "password": {
             "type": "string",
-            "minLength": 10,
+            "minLength": 8,
             "maxLength": 128
           },
           "displayName": {
@@ -345,6 +352,18 @@
               "PUBLIC"
             ],
             "default": "PRIVATE"
+          },
+          "folderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "root"
+              },
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ]
           }
         },
         "required": [
@@ -727,6 +746,18 @@
             "enum": [
               "PRIVATE",
               "PUBLIC"
+            ]
+          },
+          "folderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "root"
+              },
+              {
+                "type": "string",
+                "format": "uuid"
+              }
             ]
           },
           "rotateShareToken": {
@@ -1707,6 +1738,23 @@
               "minimum": 1,
               "maximum": 100,
               "default": 20
+            }
+          },
+          {
+            "name": "folderId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "root"
+                },
+                {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              ]
             }
           },
           {
