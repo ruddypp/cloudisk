@@ -24,7 +24,14 @@ import { Button, ErrorNote } from '@/components/ui/primitives';
 
 type State = 'closed' | 'open' | 'sending' | 'sent';
 
-export function ReportFile({ token }: { token: string }) {
+export function ReportFile({
+  token,
+  label = 'file',
+}: {
+  token: string;
+  /** What the link points at, so the wording matches what is on screen. */
+  label?: 'file' | 'folder';
+}) {
   const [state, setState] = useState<State>('closed');
   const [reference, setReference] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +93,7 @@ export function ReportFile({ token }: { token: string }) {
         onClick={() => setState('open')}
         className="text-[12px] text-faint underline decoration-line-strong underline-offset-4 transition-colors hover:text-muted"
       >
-        Report this file
+        Report this {label}
       </button>
     );
   }
@@ -94,7 +101,7 @@ export function ReportFile({ token }: { token: string }) {
   return (
     <form onSubmit={submit} className="rounded-control bg-sunken p-3.5">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[13px] font-semibold text-ink">Report this file</h2>
+        <h2 className="text-[13px] font-semibold text-ink">Report this {label}</h2>
         <button
           type="button"
           onClick={() => setState('closed')}

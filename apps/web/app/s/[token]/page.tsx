@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { isPreviewableMimeType, shareTokenSchema, type PublicFileResource } from '@sfs/contracts';
+import { isPreviewableMimeType, shareTokenSchema, type SharedView } from '@sfs/contracts';
 import { API_BASE_URL, serverApiBaseUrl } from '@/lib/config';
 import { formatBytes, formatContentType, formatDate } from '@/lib/format';
 import { DownloadIcon, fileGlyphFor } from '@/components/icons';
 import { Wordmark } from '@/components/wordmark';
 import { ReportFile } from '@/components/report-file';
+import { SharedFolder } from '@/components/shared-folder';
 
 /**
  * What a recipient of a share link sees.
@@ -17,27 +18,34 @@ import { ReportFile } from '@/components/report-file';
  * bundle before it says anything.
  *
  * It shows the minimum that makes the download make sense: what the file is
- * called, how big it is, what it looks like, and who sent it. No file id, no
- * email, no account.
+ * called, how big it is, what it looks like, and who sent it. No email, no
+ * account, nothing about the owner beyond the name they chose to display.
+ *
+ * A link can also point at a folder, and then this page hands over to a client
+ * component that browses it — and, when the link says so, uploads into it. The
+ * server still renders the first answer, so a viewer sees the contents without
+ * waiting for a bundle.
  */
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Shared file',
+  // Deliberately generic: it covers a file and a folder alike, and the tab
+  // title is one more place the shared item's name does not need to appear.
+  title: 'Shared with you',
   // A share link is a credential. It must not be indexed, and the filename must
   // not leak through a link preview.
   robots: { index: false, follow: false },
 };
 
-async function fetchSharedFile(token: string): Promise<PublicFileResource | null> {
+async function fetchSharedView(token: string): Promise<SharedView | null> {
   const response = await fetch(`${serverApiBaseUrl()}/api/v1/shares/${token}`, {
     // The owner can revoke at any moment, so this is never cached.
     cache: 'no-store',
   });
 
   if (!response.ok) return null;
-  return (await response.json()) as PublicFileResource;
+  return (await response.json()) as SharedView;
 }
 
 export default async function SharePage({ params }: { params: Promise<{ token: string }> }) {
@@ -47,9 +55,39 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
   // for it just as it is for one that does not resolve.
   if (!shareTokenSchema.safeParse(token).success) notFound();
 
-  const file = await fetchSharedFile(token);
-  if (!file) notFound();
+  const view = await fetchSharedView(token);
+  if (!view) notFound();
 
+  if (view.target === 'FOLDER') {
+    return (
+      <div className="flex min-h-dvh flex-col">
+        <header className="border-b border-line px-4 py-4 sm:px-6">
+          <Link href="/" className="inline-block">
+            <Wordmark />
+          </Link>
+        </header>
+
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
+          <SharedFolder token={token} initial={view} />
+        </main>
+
+        <footer className="border-t border-line px-4 py-5 text-center sm:px-6">
+          <p className="text-[13px] text-muted">
+            Want somewhere private to keep your own files?{' '}
+            <Link
+              href="/register"
+              className="font-semibold text-ink underline decoration-honey decoration-2 underline-offset-4"
+            >
+              Create an account
+            </Link>
+          </p>
+        </footer>
+      </div>
+    );
+  }
+
+  /* c8 ignore next -- a FILE view always carries its file */
+  const file = view.file!;
   const Glyph = fileGlyphFor(file.contentType);
   const hasPreview = isPreviewableMimeType(file.contentType);
 
@@ -99,7 +137,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
             <p className="mt-1.5 text-[13px] text-muted">
               {formatContentType(file.contentType)} · {formatBytes(file.size)} ·{' '}
               {formatDate(file.createdAt)}
-              {file.ownerDisplayName ? ` · from ${file.ownerDisplayName}` : ''}
+              {view.ownerDisplayName ? ` · from ${view.ownerDisplayName}` : ''}
             </p>
 
             {/*
