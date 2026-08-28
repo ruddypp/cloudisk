@@ -1,6 +1,11 @@
 import type { Request, Response } from 'express';
-import type { AuthSessionResponse } from '@sfs/contracts';
-import { loginRequestSchema, registerRequestSchema } from '@sfs/contracts';
+import type { AuthSessionResponse, PendingVerificationResponse } from '@sfs/contracts';
+import {
+  loginRequestSchema,
+  registerRequestSchema,
+  resendVerificationRequestSchema,
+  verifyEmailRequestSchema,
+} from '@sfs/contracts';
 import { body } from '../../middleware/validate.js';
 import { currentUser } from '../../middleware/require-auth.js';
 import { UnauthorizedError } from '../../lib/errors.js';
@@ -18,10 +23,27 @@ import type { AuthService, DeviceContext, IssuedSession } from './auth.service.j
 export class AuthController {
   constructor(private readonly service: AuthService) {}
 
+  /**
+   * 202, not 201: the account exists but is not yet usable, and the work that
+   * makes it usable is happening in someone's inbox.
+   */
   register = async (req: Request, res: Response): Promise<void> => {
-    const input = body(req, registerRequestSchema);
-    const issued = await this.service.register(input, deviceOf(req));
-    this.respondWithSession(res, issued, 201);
+    const pending = await this.service.register(body(req, registerRequestSchema));
+    const payload: PendingVerificationResponse = pending;
+    res.status(202).json(payload);
+  };
+
+  verifyEmail = async (req: Request, res: Response): Promise<void> => {
+    const issued = await this.service.verifyEmail(body(req, verifyEmailRequestSchema), deviceOf(req));
+    this.respondWithSession(res, issued, 200);
+  };
+
+  resendVerification = async (req: Request, res: Response): Promise<void> => {
+    const pending = await this.service.resendVerification(
+      body(req, resendVerificationRequestSchema),
+    );
+    const payload: PendingVerificationResponse = pending;
+    res.status(202).json(payload);
   };
 
   login = async (req: Request, res: Response): Promise<void> => {
@@ -65,14 +87,6 @@ export class AuthController {
 
   private respondWithSession(res: Response, issued: IssuedSession, statusCode: number): void {
     setRefreshCookie(res, issued.refreshToken, issued.refreshTokenExpiresAt);
-
-    if (statusCode === 201) {
-      // The account has no address of its own — this API exposes no /users
-      // collection, deliberately — so the created principal is pointed at
-      // through the only resource that represents it.
-      res.setHeader('Location', '/api/v1/auth/me');
-    }
-
     const payload: AuthSessionResponse = issued.auth;
     res.status(statusCode).json(payload);
   }

@@ -2,13 +2,20 @@ import { randomUUID } from 'node:crypto';
 import type { PrismaClient, Session, User } from '@prisma/client';
 import {
   ERROR_CODES,
+  VERIFICATION_CODE_TTL_SECONDS,
+  VERIFICATION_RESEND_COOLDOWN_SECONDS,
   type AuthSessionResponse,
   type CurrentUserResponse,
   type LoginRequest,
+  type PendingVerificationResponse,
   type RegisterRequest,
+  type ResendVerificationRequest,
+  type VerifyEmailRequest,
 } from '@sfs/contracts';
-import { env } from '../../config/env.js';
-import { ConflictError, UnauthorizedError } from '../../lib/errors.js';
+import { env, isProduction } from '../../config/env.js';
+import { AppError, ConflictError, ForbiddenError, UnauthorizedError } from '../../lib/errors.js';
+import { mailIsSimulated } from '../../lib/mail/index.js';
+import { VerificationService } from './verification.service.js';
 import { generateRefreshToken, hashToken } from '../../lib/crypto.js';
 import { logger } from '../../lib/logger.js';
 import { toPublicUser } from './auth.mapper.js';
@@ -35,35 +42,127 @@ export interface IssuedSession {
  * at all.
  */
 export class AuthService {
-  constructor(private readonly db: PrismaClient) {}
+  constructor(
+    private readonly db: PrismaClient,
+    private readonly verification = new VerificationService(db),
+  ) {}
 
-  async register(input: RegisterRequest, device: DeviceContext): Promise<IssuedSession> {
-    const existing = await this.db.user.findUnique({
-      where: { email: input.email },
-      select: { id: true },
-    });
+  /**
+   * Creates an account and sends a code to it. No session is issued.
+   *
+   * Until the code comes back, all that has been demonstrated is that someone
+   * typed an address — possibly somebody else's. Signing them in first and
+   * verifying afterwards would mean the product hands out storage on an
+   * unproven identity, which is exactly what makes a file host attractive to
+   * abuse.
+   */
+  async register(input: RegisterRequest): Promise<PendingVerificationResponse> {
+    const existing = await this.db.user.findUnique({ where: { email: input.email } });
 
     // Registration cannot avoid disclosing that an address is taken, so it is
     // stated plainly rather than pretended away. Login, which can avoid it,
     // does. Rate limiting is what keeps this from becoming a bulk oracle.
-    if (existing) {
+    if (existing?.emailVerifiedAt) {
       throw new ConflictError(
         ERROR_CODES.EMAIL_ALREADY_REGISTERED,
         'An account with this email already exists',
       );
     }
 
-    const user = await this.db.user.create({
-      data: {
-        email: input.email,
-        passwordHash: await hashPassword(input.password),
-        displayName: input.displayName ?? null,
-        quotaBytes: BigInt(env.DEFAULT_USER_QUOTA_BYTES),
-      },
+    /*
+      An account that was created but never verified belongs to nobody: no one
+      has yet proved they can read that inbox. Registering over it is therefore
+      safe, and it is the only way someone who closed the tab mid-signup can
+      start again. The new code still goes to the address itself, so this hands
+      nothing to whoever typed it.
+
+      The cooldown is checked before anything is written. Issuing the code is
+      what would fail, and failing after having already replaced the stored
+      password would leave the account in a state the caller was never told
+      about.
+    */
+    if (existing) await this.verification.assertMayIssue(existing.id);
+
+    const user = existing
+      ? await this.db.user.update({
+          where: { id: existing.id },
+          data: {
+            passwordHash: await hashPassword(input.password),
+            displayName: input.displayName ?? existing.displayName,
+          },
+        })
+      : await this.db.user.create({
+          data: {
+            email: input.email,
+            passwordHash: await hashPassword(input.password),
+            displayName: input.displayName ?? null,
+            quotaBytes: BigInt(env.DEFAULT_USER_QUOTA_BYTES),
+          },
+        });
+
+    logger.info({ userId: user.id, returning: Boolean(existing) }, 'Registration started');
+    return this.sendVerification(user);
+  }
+
+  /**
+   * Turns a correct code into a session.
+   *
+   * The response is the same shape a login returns, because from here on this
+   * is a signed-in person and nothing downstream should have to care how they
+   * arrived.
+   */
+  async verifyEmail(input: VerifyEmailRequest, device: DeviceContext): Promise<IssuedSession> {
+    const user = await this.db.user.findUnique({ where: { email: input.email } });
+
+    if (!user) {
+      // Same answer as a wrong code, so this endpoint cannot be used to test
+      // which addresses have accounts.
+      throw new AppError({
+        statusCode: 400,
+        code: ERROR_CODES.INVALID_VERIFICATION_CODE,
+        message: 'That code is not right.',
+      });
+    }
+
+    if (user.emailVerifiedAt) {
+      throw new ConflictError(
+        ERROR_CODES.EMAIL_ALREADY_VERIFIED,
+        'This email is already verified. Sign in instead.',
+      );
+    }
+
+    await this.verification.consume(user, input.code);
+
+    const verified = await this.db.user.update({
+      where: { id: user.id },
+      data: { emailVerifiedAt: new Date() },
     });
 
-    logger.info({ userId: user.id }, 'User registered');
-    return this.issueSession(user, randomUUID(), device);
+    logger.info({ userId: verified.id }, 'Email verified');
+    return this.issueSession(verified, randomUUID(), device);
+  }
+
+  /**
+   * Sends another code.
+   *
+   * Answers identically whether the address has an account, has already been
+   * verified, or has never been seen. The cooldown lives on the verification
+   * row, so the timing of a repeat request does not disclose anything either.
+   */
+  async resendVerification(
+    input: ResendVerificationRequest,
+  ): Promise<PendingVerificationResponse> {
+    const user = await this.db.user.findUnique({ where: { email: input.email } });
+
+    if (!user || user.emailVerifiedAt) {
+      return {
+        email: input.email,
+        expiresIn: VERIFICATION_CODE_TTL_SECONDS,
+        resendAfter: VERIFICATION_RESEND_COOLDOWN_SECONDS,
+      };
+    }
+
+    return this.sendVerification(user);
   }
 
   async login(input: LoginRequest, device: DeviceContext): Promise<IssuedSession> {
@@ -79,6 +178,19 @@ export class AuthService {
     const passwordMatches = await verifyPassword(input.password, user.passwordHash);
     if (!passwordMatches) {
       throw new UnauthorizedError(ERROR_CODES.INVALID_CREDENTIALS, 'Invalid email or password');
+    }
+
+    /*
+      Checked after the password, never before: answering "unverified" to
+      anyone who names an address would turn this endpoint into a register of
+      which addresses have accounts. Only someone who already holds the
+      password learns this.
+    */
+    if (!user.emailVerifiedAt) {
+      throw new ForbiddenError(
+        'Verify your email address before signing in',
+        ERROR_CODES.EMAIL_NOT_VERIFIED,
+      );
     }
 
     return this.issueSession(user, randomUUID(), device);
@@ -169,6 +281,25 @@ export class AuthService {
   }
 
   // -- internals ----------------------------------------------------------
+
+  /**
+   * Issues a code and describes what the client should do next.
+   *
+   * `devCode` is populated only when the server has no mail provider and is
+   * therefore only logging codes. Two independent conditions guard it — the
+   * transport in use, and not being in production — because a single flag
+   * flipped by accident here would email nobody and disclose every code.
+   */
+  private async sendVerification(user: User): Promise<PendingVerificationResponse> {
+    const { code } = await this.verification.issue(user);
+
+    return {
+      email: user.email,
+      expiresIn: VERIFICATION_CODE_TTL_SECONDS,
+      resendAfter: VERIFICATION_RESEND_COOLDOWN_SECONDS,
+      ...(mailIsSimulated && !isProduction ? { devCode: code } : {}),
+    };
+  }
 
   /**
    * Creates the new token and revokes the previous one atomically.

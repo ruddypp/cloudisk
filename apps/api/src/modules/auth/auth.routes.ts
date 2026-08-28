@@ -1,5 +1,10 @@
 import { Router } from 'express';
-import { loginRequestSchema, registerRequestSchema } from '@sfs/contracts';
+import {
+  loginRequestSchema,
+  registerRequestSchema,
+  resendVerificationRequestSchema,
+  verifyEmailRequestSchema,
+} from '@sfs/contracts';
 import { prisma } from '../../lib/prisma.js';
 import { validate } from '../../middleware/validate.js';
 import { requireAuth } from '../../middleware/require-auth.js';
@@ -10,7 +15,8 @@ import { AuthService } from './auth.service.js';
 
 export function createAuthRouter(): Router {
   const router = Router();
-  const controller = new AuthController(new AuthService(prisma));
+  const service = new AuthService(prisma);
+  const controller = new AuthController(service);
 
   // Every route here answers with JSON or with no body at all.
   router.use(requireJsonAcceptable);
@@ -20,6 +26,22 @@ export function createAuthRouter(): Router {
     authRateLimit,
     validate({ body: registerRequestSchema }),
     controller.register,
+  );
+
+  // Both verification routes are credential endpoints: one guesses a code, the
+  // other sends mail on request. They get the same budget as login.
+  router.post(
+    '/verify-email',
+    authRateLimit,
+    validate({ body: verifyEmailRequestSchema }),
+    controller.verifyEmail,
+  );
+
+  router.post(
+    '/verify-email/resend',
+    authRateLimit,
+    validate({ body: resendVerificationRequestSchema }),
+    controller.resendVerification,
   );
 
   router.post('/login', authRateLimit, validate({ body: loginRequestSchema }), controller.login);
@@ -32,6 +54,7 @@ export function createAuthRouter(): Router {
   router.post('/logout-all', requireAuth, controller.logoutAll);
 
   router.get('/me', requireAuth, controller.me);
+
 
   // Registered last, so it sees this router's finished route table and can
   // answer 405 instead of 404 for a path addressed with the wrong method.

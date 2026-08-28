@@ -52,8 +52,11 @@ export class UnauthorizedError extends AppError {
 }
 
 export class ForbiddenError extends AppError {
-  constructor(message = 'You do not have access to this resource') {
-    super({ statusCode: 403, code: ERROR_CODES.FORBIDDEN, message });
+  constructor(
+    message = 'You do not have access to this resource',
+    code: ErrorCode = ERROR_CODES.FORBIDDEN,
+  ) {
+    super({ statusCode: 403, code, message });
   }
 }
 
