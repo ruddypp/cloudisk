@@ -20,6 +20,9 @@ RUN pnpm install --frozen-lockfile
 # the browser-facing API origin has to be known here, not at container start.
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+# Asks Next for the standalone server this image is built around. Vercel builds
+# the same source without it.
+ENV BUILD_STANDALONE=true
 RUN pnpm --filter @sfs/web build
 
 # ---- runtime --------------------------------------------------------------

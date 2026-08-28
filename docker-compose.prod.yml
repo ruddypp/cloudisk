@@ -71,6 +71,11 @@ services:
       S3_ACCESS_KEY_ID: sfs_minio_access_key
       S3_SECRET_ACCESS_KEY: sfs_minio_secret_key
       S3_FORCE_PATH_STYLE: 'true'
+      # Carries the sign-up verification code. Required: the API refuses to
+      # start in production without it, rather than quietly logging codes that
+      # nobody can read.
+      RESEND_API_KEY: ${RESEND_API_KEY:?set RESEND_API_KEY from the Resend dashboard}
+      MAIL_FROM: ${MAIL_FROM:-Cloudisk <onboarding@resend.dev>}
     ports:
       - '${API_PORT:-4000}:4000'
 
