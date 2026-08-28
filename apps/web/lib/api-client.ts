@@ -74,6 +74,10 @@ export class ApiError extends Error {
 }
 
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
+  /**
+   * Sent as JSON, unless it is a `Blob` — an avatar goes up as raw bytes with
+   * the file's own type, which is the one body in this app that is not JSON.
+   */
   body?: unknown;
   /** Attach the access token. Off for the public share endpoints. */
   authenticated?: boolean;
@@ -130,8 +134,10 @@ export async function restoreSession(): Promise<boolean> {
 async function send(path: string, options: RequestOptions): Promise<Response> {
   const { body, authenticated = true, headers, ...rest } = options;
 
+  const isBinary = body instanceof Blob;
   const requestHeaders = new Headers(headers);
-  if (body !== undefined) requestHeaders.set('Content-Type', 'application/json');
+  if (body !== undefined && !isBinary) requestHeaders.set('Content-Type', 'application/json');
+  if (isBinary) requestHeaders.set('Content-Type', body.type);
   if (authenticated && accessToken) {
     requestHeaders.set('Authorization', `Bearer ${accessToken}`);
   }
@@ -141,7 +147,7 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
     headers: requestHeaders,
     // Carries the refresh cookie. The API allowlists this origin explicitly.
     credentials: 'include',
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body !== undefined ? { body: isBinary ? body : JSON.stringify(body) } : {}),
   });
 }
 

@@ -6,6 +6,7 @@ import type {
   AuthSessionResponse,
   CurrentUserResponse,
   LoginRequest,
+  PendingVerificationResponse,
   PublicUser,
   RegisterRequest,
   StorageUsage,
@@ -31,8 +32,17 @@ interface AuthState {
   user: PublicUser | null;
   storage: StorageUsage | null;
   signIn: (credentials: LoginRequest) => Promise<void>;
-  signUp: (details: RegisterRequest) => Promise<void>;
+  /**
+   * Creates the account. Deliberately does not sign anyone in: the API answers
+   * with what to do next, which is to go and read an email.
+   */
+  signUp: (details: RegisterRequest) => Promise<PendingVerificationResponse>;
+  /** Exchanges the emailed code for a session. */
+  verifyEmail: (email: string, code: string) => Promise<void>;
+  resendCode: (email: string) => Promise<PendingVerificationResponse>;
   signOut: () => Promise<void>;
+  /** Adopts a profile the API has just returned, without a second round trip. */
+  replaceUser: (user: PublicUser) => void;
   /** Re-reads quota after files are added or removed. */
   refreshUsage: () => Promise<void>;
 }
@@ -118,15 +128,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signUp = useCallback(
-    async (details: RegisterRequest) => {
-      const session = await apiRequest<AuthSessionResponse>('/api/v1/auth/register', {
+    (details: RegisterRequest) =>
+      apiRequest<PendingVerificationResponse>('/api/v1/auth/register', {
         method: 'POST',
         body: details,
+        authenticated: false,
+      }),
+    [],
+  );
+
+  const verifyEmail = useCallback(
+    async (email: string, code: string) => {
+      const session = await apiRequest<AuthSessionResponse>('/api/v1/auth/verify-email', {
+        method: 'POST',
+        body: { email, code },
         authenticated: false,
       });
       await adoptSession(session);
     },
     [adoptSession],
+  );
+
+  const resendCode = useCallback(
+    (email: string) =>
+      apiRequest<PendingVerificationResponse>('/api/v1/auth/verify-email/resend', {
+        method: 'POST',
+        body: { email },
+        authenticated: false,
+      }),
+    [],
   );
 
   const signOut = useCallback(async () => {
@@ -154,8 +184,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadCurrentUser]);
 
   const value = useMemo<AuthState>(
-    () => ({ status, user, storage, signIn, signUp, signOut, refreshUsage }),
-    [status, user, storage, signIn, signUp, signOut, refreshUsage],
+    () => ({
+      status,
+      user,
+      storage,
+      signIn,
+      signUp,
+      verifyEmail,
+      resendCode,
+      signOut,
+      replaceUser: setUser,
+      refreshUsage,
+    }),
+    [status, user, storage, signIn, signUp, verifyEmail, resendCode, signOut, refreshUsage],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

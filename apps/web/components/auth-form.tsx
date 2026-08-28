@@ -3,9 +3,12 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { loginRequestSchema, registerRequestSchema, PASSWORD_MIN_LENGTH } from '@sfs/contracts';
+import { loginRequestSchema, registerFormSchema } from '@sfs/contracts';
 import { ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { rememberPendingVerification } from '@/lib/pending-verification';
+import { GoogleSignInButton } from '@/components/google-sign-in';
+import { PasswordRules } from '@/components/password-rules';
 import { Button, ErrorNote, Field } from '@/components/ui/primitives';
 import { Wordmark } from '@/components/wordmark';
 
@@ -46,6 +49,8 @@ export function AuthForm({ mode, notice }: { mode: Mode; notice?: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  /** Held in state so the rules can tick off as the password is typed. */
+  const [password, setPassword] = useState('');
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,17 +58,23 @@ export function AuthForm({ mode, notice }: { mode: Mode; notice?: string }) {
     setFieldErrors({});
 
     const form = new FormData(event.currentTarget);
-    const input = {
-      email: String(form.get('email') ?? ''),
-      password: String(form.get('password') ?? ''),
-      ...(mode === 'signup' ? { displayName: String(form.get('displayName') ?? '') } : {}),
-    };
+    const email = String(form.get('email') ?? '');
+    const displayName = String(form.get('displayName') ?? '');
 
-    // The same schema the API validates with, so the rules cannot disagree.
-    const schema = mode === 'signup' ? registerRequestSchema : loginRequestSchema;
-    const parsed = schema.safeParse(
-      mode === 'signup' && !input.displayName ? { ...input, displayName: undefined } : input,
-    );
+    const input =
+      mode === 'signup'
+        ? {
+            email,
+            password,
+            confirmPassword: String(form.get('confirmPassword') ?? ''),
+            ...(displayName ? { displayName } : {}),
+          }
+        : { email, password: String(form.get('password') ?? '') };
+
+    // The same schema the API validates with, so the rules cannot disagree —
+    // plus the retyped password, which never leaves the browser.
+    const parsed =
+      mode === 'signup' ? registerFormSchema.safeParse(input) : loginRequestSchema.safeParse(input);
 
     if (!parsed.success) {
       const errors: Record<string, string> = {};
@@ -78,13 +89,32 @@ export function AuthForm({ mode, notice }: { mode: Mode; notice?: string }) {
     setSubmitting(true);
     try {
       if (mode === 'signup') {
-        await signUp(parsed.data as never);
-      } else {
-        await signIn(parsed.data as never);
+        const { confirmPassword: _confirm, ...request } = parsed.data as {
+          confirmPassword: string;
+        } & Parameters<typeof signUp>[0];
+
+        const pending = await signUp(request);
+        // Carries the address — and, on a server with no mail provider, the
+        // code itself — to the screen that asks for it.
+        rememberPendingVerification(pending);
+        router.push(`/verify?email=${encodeURIComponent(pending.email)}`);
+        return;
       }
+
+      await signIn(parsed.data as never);
       router.push('/dashboard');
     } catch (error) {
       if (error instanceof ApiError) {
+        /*
+          An account that exists but has never answered its own email is not a
+          failed sign-in; it is an unfinished sign-up. Sending them to the code
+          screen is the only useful thing to do with that answer.
+        */
+        if (error.code === 'EMAIL_NOT_VERIFIED') {
+          router.push(`/verify?email=${encodeURIComponent(email)}&resend=1`);
+          return;
+        }
+
         // Prefer the field the API named; fall back to a form-level message.
         const emailProblem = error.fieldError('email');
         const passwordProblem = error.fieldError('password');
@@ -106,11 +136,15 @@ export function AuthForm({ mode, notice }: { mode: Mode; notice?: string }) {
 
   return (
     <div className="w-full">
-      <header className="mb-8">
-        <Wordmark className="mb-7" />
+      <header className="mb-9">
+        {/* Repeated on the left because the panel beside it is not there on a
+            phone, and a sign-in page with no name on it could be anyone's. */}
+        <Wordmark className="mb-8 lg:hidden" />
 
-        <h1 className="text-[26px] font-bold tracking-tight text-ink">{copy.heading}</h1>
-        <p className="mt-1.5 text-sm text-muted">{copy.lede}</p>
+        <h1 className="text-[30px] font-bold leading-tight tracking-tight text-ink">
+          {copy.heading}
+        </h1>
+        <p className="mt-2 text-sm text-muted">{copy.lede}</p>
       </header>
 
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
@@ -152,20 +186,34 @@ export function AuthForm({ mode, notice }: { mode: Mode; notice?: string }) {
           type="password"
           autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
           required
-          hint={
-            mode === 'signup'
-              ? `At least ${PASSWORD_MIN_LENGTH} characters, with a letter and a number.`
-              : undefined
-          }
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
           error={fieldErrors['password']}
         />
+
+        {mode === 'signup' ? (
+          <>
+            <PasswordRules value={password} />
+
+            <Field
+              label="Retype password"
+              name="confirmPassword"
+              type="password"
+              autoComplete="new-password"
+              required
+              error={fieldErrors['confirmPassword']}
+            />
+          </>
+        ) : null}
 
         <Button type="submit" loading={submitting} className="mt-2">
           {copy.submit}
         </Button>
+
+        <GoogleSignInButton />
       </form>
 
-      <p className="mt-7 text-[13px] text-muted">
+      <p className="mt-8 border-t border-line pt-6 text-[13px] text-muted">
         {copy.switchPrompt}{' '}
         <Link
           href={copy.switchHref}
